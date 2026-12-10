@@ -203,13 +203,30 @@ let rec emit_expr (b : Buffer.t) (e : expr) : unit =
   | EFun fn -> emit_fn b fn
   | ECall (c, args) -> emit_call b c args
   | EIf (c', t', f') ->
-    buf_add b "(if ";
-    emit_expr b c';
-    buf_add b " then ";
-    emit_expr b t';
-    buf_add b " else ";
-    emit_expr b f';
-    buf_add b ")"
+    (* lg lowers `and`/`or` to if-chains; recognize the exact shapes and
+       re-emit them as boolean operators — the generated conditions stay
+       readable and proofs can use Bool algebra instead of if-splitting *)
+    (match t'.desc, f'.desc with
+     | _, EBool false ->
+       buf_add b "(";
+       emit_expr b c';
+       buf_add b " && ";
+       emit_expr b t';
+       buf_add b ")"
+     | EBool true, _ ->
+       buf_add b "(";
+       emit_expr b c';
+       buf_add b " || ";
+       emit_expr b f';
+       buf_add b ")"
+     | _ ->
+       buf_add b "(if ";
+       emit_expr b c';
+       buf_add b " then ";
+       emit_expr b t';
+       buf_add b " else ";
+       emit_expr b f';
+       buf_add b ")")
   | EDo xs -> emit_do b xs
   | ELet (bs, body) -> emit_let b bs body
   | ETuple xs ->
@@ -330,8 +347,8 @@ and emit_call b c args =
      | "mod", [ x; y ] -> buf_add b ("(" ^ arg_str x ^ " % " ^ arg_str y ^ ")")
      | op, [ x; y ] when List.mem op cmp ->
        buf_add b ("(decide (" ^ arg_str x ^ " " ^ op ^ " " ^ arg_str y ^ "))")
-     | "=", [ x; y ] -> buf_add b ("(" ^ arg_str x ^ " == " ^ arg_str y ^ ")")
-     | "not=", [ x; y ] -> buf_add b ("(" ^ arg_str x ^ " != " ^ arg_str y ^ ")")
+     | "=", [ x; y ] -> buf_add b ("(decide (" ^ arg_str x ^ " = " ^ arg_str y ^ "))")
+     | "not=", [ x; y ] -> buf_add b ("(decide (" ^ arg_str x ^ " ≠ " ^ arg_str y ^ "))")
      | "and", _ -> buf_add b (chain "&&" args arg_str)
      | "or", _ -> buf_add b (chain "||" args arg_str)
      | "not", [ x ] -> buf_add b ("(!" ^ arg_str x ^ ")")
