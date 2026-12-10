@@ -2,14 +2,11 @@
 
 namespace Outliner_v
 
-mutual
 inductive Node where
   | mk_node (uuid : String) (content : String) (children : (List Node))
 
 inductive Doc where
   | mk_doc (roots : (List Node))
-
-end
 
 def nl_append (xs__1 : (List Node)) (x__2 : Node) : (List Node) :=
   (match xs__1 with | [] => (x__2 :: (([] : List Node))) | h__4 :: t__5 => (h__4 :: (nl_append t__5 x__2)))

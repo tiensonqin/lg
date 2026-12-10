@@ -94,6 +94,36 @@
         (tcon _n xs) (occurs-list id xs s fp)
         _ false)))
 
+;; ---------- substitution application ----------
+
+;; fully apply a substitution to a type, fuelled. out of fuel returns the
+;; type unapplied — theorems quantify over sufficient fuel.
+(declare ^(fn [tyx subst fuel] tyx) apply-subst)
+
+(defn apply-list [ts s f]
+  (match ts
+    tnil tnil
+    (tcons h t) (tcons (apply-subst h s f) (apply-list t s f))))
+
+(defn apply-subst [t s f]
+  (match f
+    fz t
+    (fs fp)
+      (match t
+        (tvar id)
+          (match (subst-lookup id s)
+            (Some bound) (apply-subst bound s fp)
+            None t)
+        (tlist e) (tlist (apply-subst e s fp))
+        (ttuple es) (ttuple (apply-list es s fp))
+        (tfun args ret) (tfun (apply-list args s fp) (apply-subst ret s fp))
+        (tcon n xs) (tcon n (apply-list xs s fp))
+        _ t)))
+
+;; the unifier relation: s unifies a and b when full application equates them
+(defn unifies [s a b f]
+  (ty-eq (apply-subst a s f) (apply-subst b s f)))
+
 ;; ---------- unification ----------
 
 ;; returns None on mismatch/occurs failure/out of fuel,
