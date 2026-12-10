@@ -1,0 +1,58 @@
+;; outliner_test.lg — scenario tests for the simplified outliner core.
+;; Each step renders the tree and asserts the structural invariant.
+
+(ns outliner-test (:require [outliner :as o]))
+
+(defn check [label t]
+  (println label (if (o/valid-tree? t) "valid" "INVALID"))
+  (println (o/render t)))
+
+;; build: - a
+;;        - b
+;;          - c
+;;        - d
+(def t0 (o/empty-tree))
+(def t1 (o/insert-block t0 o/root-uuid None "a" "a"))
+(def t2 (o/insert-block t1 o/root-uuid (Some "a") "b" "b"))
+(def t3 (o/insert-block t2 "b" None "c" "c"))
+(def t4 (o/insert-block t3 o/root-uuid (Some "b") "d" "d"))
+(check "build" t4)
+
+;; indent d under b (after c)
+(def t5 (o/indent t4 "d"))
+(check "indent d" t5)
+
+;; outdent d back to top level, right after b
+(def t6 (o/outdent t5 "d"))
+(check "outdent d" t6)
+
+;; move-up d above b
+(def t7 (o/move-up t6 "d"))
+(check "move-up d" t7)
+
+;; move-down a below d — wait: order now is d b a? no: a b d -> move-up d -> a d b
+;; moving a down swaps with d
+(def t8 (o/move-down t7 "a"))
+(check "move-down a" t8)
+
+;; delete b cascades c
+(def t9 (o/delete-block t8 "b"))
+(check "delete b" t9)
+
+;; save-block edits content
+(def t10 (o/save-block t9 "a" "a edited"))
+(check "save a" t10)
+
+;; no-ops keep the tree valid and unchanged
+(def t11 (o/outdent t10 "a"))
+(println "outdent-at-top-noop" (if (= (o/render t11) (o/render t10)) "ok" "FAIL"))
+(def t12 (o/indent t11 "d"))
+(println "indent-first-noop" (if (= (o/render t12) (o/render t10)) "ok" "FAIL"))
+(def t13 (o/delete-block t12 "nonexistent"))
+(println "delete-missing-noop" (if (= (o/render t13) (o/render t10)) "ok" "FAIL"))
+
+;; parent-of spot checks
+(println "parent-of-c-was-b"
+  (match (o/parent-of t4 "c") (Some p) p None "MISSING"))
+(println "parent-of-a-is-root"
+  (match (o/parent-of t4 "a") (Some p) p None "MISSING"))

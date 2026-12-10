@@ -30,8 +30,8 @@ let () =
   let speclist =
     [ ("-I", Arg.String (fun d -> roots := !roots @ [ d ]), "<dir> add a module search root")
     ; ("-o", Arg.String (fun s -> out := Some s), "<file> output file")
-    ; ("--backend", Arg.Symbol ([ "ocaml"; "oxcaml"; "melange"; "wasm" ], (fun s -> backend := s)),
-       "<ocaml|oxcaml|melange> emit mode annotations for OxCaml, or JS via melange")
+    ; ("--backend", Arg.Symbol ([ "ocaml"; "oxcaml"; "melange"; "wasm"; "lean" ], (fun s -> backend := s)),
+       "<ocaml|oxcaml|melange|lean> emit mode annotations for OxCaml, JS via melange, or Lean 4 source")
     ; ("--all", Arg.Set all_mods,
        " lg lgi: generate .lgi for every module in the require closure")
     ; ("--byte", Arg.Set byte,
@@ -269,6 +269,19 @@ let () =
             total l (if total = 0 then 0. else 100. *. float l /. float total)
             o (if total = 0 then 0. else 100. *. float o /. float total)
             s (if total = 0 then 0. else 100. *. float s /. float total)
+        | _ when !backend = "lean" ->
+          let src = Lgc.Emit_lean.emit_program mods in
+          let out_lean =
+            match !cmd, !out with
+            | Some "emit", Some o -> o
+            | Some "emit", None -> Filename.remove_extension file ^ ".lean"
+            | _, Some o -> o ^ ".lean"
+            | _, None -> Filename.remove_extension file ^ ".lean"
+          in
+          let oc = open_out out_lean in
+          output_string oc src;
+          close_out oc;
+          Printf.printf "emitted %s\n" out_lean
         | _ ->
           let ml = Lgc.Emit.emit_program mods in
           let out_ml =
