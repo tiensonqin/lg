@@ -1,0 +1,163 @@
+;; unify.lg — pure functional model of lg's Hindley-Milner unification core.
+;;
+;; The production implementation (src/typ.ml) uses mutable tvar links and
+;; physical equality; this model makes the substitution explicit and pure
+;; so it dual-compiles to Lean for verification. The correspondence between
+;; the two is the spec: the OCaml code is an imperative refinement of this
+;; pure model.
+;;
+;; Termination: unification is not structurally recursive (recursion passes
+;; through substitution lookup), so the model is fuelled — every recursion
+;; consumes one unit of fuel. Soundness theorems quantify over successful
+;; runs at any fuel level; production termination means some fuel suffices.
+
+(ns unify)
+
+;; ---------- types: the HM core subset (no implicit/any/dyn) ----------
+
+(defvariant tyxlist
+  (tnil)
+  (tcons [thead tyx] [ttail tyxlist]))
+
+(defvariant tyx
+  (tint)
+  (tbool)
+  (tstr)
+  (tunit)
+  (tlist [elem tyx])
+  (ttuple [elems tyxlist])
+  (tfun [args tyxlist] [ret tyx])
+  (tvar [id int])
+  (tcon [name string] [targs tyxlist]))
+
+;; unary fuel, structurally recursive in both backends
+(defvariant fuel
+  (fz)
+  (fs [fpred fuel]))
+
+;; ---------- substitution: triangular assoc list of id -> tyx ----------
+
+(defvariant subst
+  (snil)
+  (scons [sid int] [sty tyx] [stail subst]))
+
+(defn subst-lookup [id s]
+  (match s
+    snil None
+    (scons sid sty stail)
+      (if (= sid id) (Some sty) (subst-lookup id stail))))
+
+;; chain-walk a variable through the substitution, fuelled
+(defn walk [t s f]
+  (match f
+    fz t
+    (fs fp)
+      (match t
+        (tvar id)
+          (match (subst-lookup id s)
+            (Some bound) (walk bound s fp)
+            None t)
+        _ t)))
+
+;; structural equality of types (physical equality in production).
+;; first slice: shallow on composites — only used for the fast path,
+;; unification correctness does not depend on its completeness.
+(defn ty-eq [a b]
+  (match a
+    tint (match b tint true _ false)
+    tbool (match b tbool true _ false)
+    tstr (match b tstr true _ false)
+    tunit (match b tunit true _ false)
+    (tvar ia) (match b (tvar ib) (= ia ib) _ false)
+    (tcon na _xa) (match b (tcon nb _xb) (= na nb) _ false)
+    _ false))
+
+;; occurs check, fuelled. out of fuel conservatively answers true
+;; (blocks the binding) — soundness is preserved because theorems only
+;; constrain successful unifications.
+(declare ^(fn [int tyx subst fuel] bool) occurs)
+
+(defn occurs-list [id ts s f]
+  (match ts
+    tnil false
+    (tcons h t) (if (occurs id h s f) true (occurs-list id t s f))))
+
+(defn occurs [id t s f]
+  (match f
+    fz true
+    (fs fp)
+      (match (walk t s fp)
+        (tvar id2) (= id id2)
+        (tlist e) (occurs id e s fp)
+        (ttuple es) (occurs-list id es s fp)
+        (tfun args ret) (if (occurs-list id args s fp) true (occurs id ret s fp))
+        (tcon _n xs) (occurs-list id xs s fp)
+        _ false)))
+
+;; ---------- unification ----------
+
+;; returns None on mismatch/occurs failure/out of fuel,
+;; (Some extended-subst) on success.
+(declare ^(fn [tyx tyx subst fuel] (option subst)) unify)
+
+(defn unify-pair-list [xs ys s f]
+  (match f
+    fz None
+    (fs fp)
+      (match xs
+        tnil
+          (match ys
+            tnil (Some s)
+            _ None)
+        (tcons hx tx)
+          (match ys
+            tnil None
+            (tcons hy ty)
+              (match (unify hx hy s fp)
+                (Some s2) (unify-pair-list tx ty s2 fp)
+                None None)))))
+
+(defn unify [a b s f]
+  (match f
+    fz None
+    (fs fp)
+      (let [wa (walk a s fp)]
+        (let [wb (walk b s fp)]
+          (if (ty-eq wa wb)
+            (Some s)
+            (match wa
+              (tvar id)
+                (if (occurs id wb s fp)
+                  None
+                  (Some (scons id wb s)))
+              _
+                (match wb
+                  (tvar id)
+                    (if (occurs id wa s fp)
+                      None
+                      (Some (scons id wa s)))
+                  _
+                    (match wa
+                      (tlist ea)
+                        (match wb
+                          (tlist eb) (unify ea eb s fp)
+                          _ None)
+                      (ttuple xa)
+                        (match wb
+                          (ttuple xb) (unify-pair-list xa xb s fp)
+                          _ None)
+                      (tfun aa ra)
+                        (match wb
+                          (tfun ab rb)
+                            (match (unify-pair-list aa ab s fp)
+                              (Some s2) (unify ra rb s2 fp)
+                              None None)
+                          _ None)
+                      (tcon na xa)
+                        (match wb
+                          (tcon nb xb)
+                            (if (= na nb)
+                              (unify-pair-list xa xb s fp)
+                              None)
+                          _ None)
+                      _ None))))))))
