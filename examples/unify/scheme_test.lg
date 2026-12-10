@@ -1,0 +1,49 @@
+;; functional tests for the scheme layer
+(ns scheme-test (:require [unify :as u]))
+
+(defn check [name b]
+  (if b (print (str "ok " name)) (print (str "FAIL " name))))
+
+;; free vars of (tfun [tvar 1, tint] (tvar 2)) includes 1 and 2, excludes 3
+(check "free-vars-1"
+  (u/mem-int 1 (u/free-vars (u/tfun (u/tcons (u/tvar 1) (u/tcons u/tint u/tnil)) (u/tvar 2)))))
+(check "free-vars-2"
+  (u/mem-int 2 (u/free-vars (u/tfun (u/tcons (u/tvar 1) u/tnil) (u/tvar 2)))))
+(check "free-vars-3"
+  (not (u/mem-int 3 (u/free-vars (u/tvar 1)))))
+
+;; generalize with empty env quantifies free vars
+(match (u/generalize u/inil (u/tvar 5))
+  (mk-scheme svars body)
+    (check "generalize-quantifies" (u/mem-int 5 svars)))
+
+;; generalize excludes env-free vars
+(match (u/generalize (u/icons 5 u/inil) (u/tvar 5))
+  (mk-scheme svars body)
+    (check "generalize-excludes-env" (not (u/mem-int 5 svars))))
+
+;; instantiate mono is identity: var 1 survives
+(match (u/instantiate (u/mk-scheme u/inil (u/tvar 1)) 100)
+  (mk-inst ity next)
+    (match ity
+      (tvar id) (check "instantiate-mono" (= id 1))
+      _ (check "instantiate-mono" false)))
+
+;; instantiate renames quantified vars to the counter
+(match (u/instantiate (u/mk-scheme (u/icons 1 u/inil) (u/tvar 1)) 100)
+  (mk-inst ity next)
+    (match ity
+      (tvar id) (check "instantiate-fresh" (= id 100))
+      _ (check "instantiate-fresh" false)))
+
+;; instantiate advances counter past all quantified vars
+(match (u/instantiate (u/mk-scheme (u/icons 1 (u/icons 2 u/inil)) (u/tvar 1)) 100)
+  (mk-inst ity next)
+    (check "instantiate-counter" (= next 102)))
+
+;; unquantified vars survive instantiation
+(match (u/instantiate (u/mk-scheme (u/icons 1 u/inil) (u/tvar 7)) 100)
+  (mk-inst ity next)
+    (match ity
+      (tvar id) (check "instantiate-preserves-free" (= id 7))
+      _ (check "instantiate-preserves-free" false)))
