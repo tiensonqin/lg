@@ -1001,4 +1001,267 @@ theorem unify_sound (f : Fuel) :
               rw [hheadlift, htail]
             · nomatch h
 
+/- ---------- scheme layer proofs ---------- -/
+
+/-- instantiation with empty quantified variables is the identity:
+    structural single-pass renaming with an empty substitution -/
+theorem rename_apply_sn (t : Tyx) : rename_apply Subst.snil t = t := by
+  refine rename_apply.induct Subst.snil
+    (motive_1 := fun ts => rename_apply_list Subst.snil ts = ts)
+    (motive_2 := fun t => rename_apply Subst.snil t = t)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro x ov hlook
+    simp only [subst_lookup] at hlook
+    nomatch hlook
+  · intro x hlook
+    simp only [rename_apply, hlook]
+  · intro e ih
+    simp only [rename_apply, ih]
+  · intro es ih
+    simp only [rename_apply, ih]
+  · intro args ret iha ihr
+    simp only [rename_apply, iha, ihr]
+  · intro n xs ih
+    simp only [rename_apply, ih]
+  · intro t2 hvar hlist htuple hfun hcon
+    cases t2 with
+    | tint => rfl
+    | tbool => rfl
+    | tstr => rfl
+    | tunit => rfl
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · rfl
+  · intro h2 t2 ih2 ih1
+    simp only [rename_apply_list, ih2, ih1]
+
+theorem instantiate_mono (body : Tyx) (counter : Int) :
+    instantiate (Scheme.mk_scheme [] body) counter = Inst_result.mk_inst body counter := by
+  simp only [instantiate, build_renaming]
+  rw [rename_apply_sn]
+
+/-- counter arithmetic: the final counter advances by exactly the number
+    of quantified variables -/
+theorem build_renaming_next (xs : List Int) (c : Int) (rs : Subst) (rn : Int)
+    (h : build_renaming xs c = Renaming.mk_renaming rs rn) :
+    rn = c + xs.length := by
+  induction xs generalizing c rs rn with
+  | nil =>
+      simp only [build_renaming] at h
+      injection h with h1 h2
+      subst h2
+      simp
+  | cons hd tl ih =>
+      cases hrec : build_renaming tl (c + 1) with
+      | mk_renaming rs2 rn2 =>
+          have hih := ih (c + 1) rs2 rn2 hrec
+          simp only [build_renaming, hrec] at h
+          injection h with h1 h2
+          subst h2
+          rw [hih]
+          simp [List.length]
+          omega
+
+/-- positional correctness: the head variable maps to the counter value -/
+theorem build_renaming_lookup_head (hd : Int) (tl : List Int) (c : Int) (rs : Subst) (rn : Int)
+    (h : build_renaming (hd :: tl) c = Renaming.mk_renaming rs rn) :
+    subst_lookup hd rs = some (Tyx.tvar c) := by
+  cases hrec : build_renaming tl (c + 1) with
+  | mk_renaming rs2 rn2 =>
+      simp only [build_renaming, hrec] at h
+      injection h with h1 h2
+      subst h1
+      simp only [subst_lookup]
+      simp
+
+/-- freshness: every fresh id ASSIGNED by the renaming lies in
+    [counter, next) — variables introduced by instantiation cannot collide
+    with anything below the start counter. The keys (quantified var ids)
+    are irrelevant; it is the values that are fresh. -/
+theorem build_renaming_fresh (xs : List Int) (c : Int) (rs : Subst) (rn : Int) (k v : Int)
+    (h : build_renaming xs c = Renaming.mk_renaming rs rn)
+    (hlook : subst_lookup k rs = some (Tyx.tvar v)) :
+    c ≤ v ∧ v < rn := by
+  induction xs generalizing c rs rn with
+  | nil =>
+      simp only [build_renaming] at h
+      injection h with h1 h2
+      subst h1
+      simp only [subst_lookup] at hlook
+      nomatch hlook
+  | cons hd tl ih =>
+      cases hrec : build_renaming tl (c + 1) with
+      | mk_renaming rs2 rn2 =>
+          simp only [build_renaming, hrec] at h
+          injection h with h1 h2
+          subst h1
+          subst h2
+          have hnext := build_renaming_next tl (c + 1) rs2 rn2 hrec
+          simp only [subst_lookup] at hlook
+          split at hlook
+          · rename_i hdec
+            injection hlook with hv
+            injection hv with hvv
+            subst hvv
+            constructor
+            · exact Int.le_refl c
+            · rw [hnext]
+              omega
+          · rename_i hdec
+            obtain ⟨ihl, ihr⟩ := ih (c + 1) rs2 rn2 hrec hlook
+            omega
+
+
+/-- a lookup hit means the binding type sits inside the substitution, so
+    its variables count as substitution references -/
+theorem subst_lookup_refs (s : Subst) (k : Int) (t : Tyx) (v : Int)
+    (hlook : subst_lookup k s = some t) (hocc : occurs_in v t = true) :
+    subst_refs v s = true := by
+  induction s with
+  | snil =>
+      simp only [subst_lookup] at hlook
+      nomatch hlook
+  | scons sid sty stail ih =>
+      simp only [subst_lookup] at hlook
+      simp only [subst_refs, Bool.or_eq_true_iff]
+      split at hlook
+      · injection hlook with hh
+        subst hh
+        exact Or.inl hocc
+      · exact Or.inr (ih hlook)
+
+/-- variables in a structurally renamed type come from the input type or
+    from the renaming substitution's binding types — the rename-apply
+    analogue of vars_from, much simpler because application is single-pass -/
+theorem rename_vars_from (t : Tyx) (s : Subst) (v : Int) :
+    occurs_in v (rename_apply s t) = true →
+    occurs_in v t = true ∨ subst_refs v s = true := by
+  refine rename_apply.induct s
+    (motive_1 := fun ts => occurs_in_list v (rename_apply_list s ts) = true →
+      occurs_in_list v ts = true ∨ subst_refs v s = true)
+    (motive_2 := fun t => occurs_in v (rename_apply s t) = true →
+      occurs_in v t = true ∨ subst_refs v s = true)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro x ov hlook hocc
+    simp only [rename_apply, hlook] at hocc
+    exact Or.inr (subst_lookup_refs s x ov v hlook hocc)
+  · intro x hlook hocc
+    simp only [rename_apply, hlook] at hocc
+    exact Or.inl hocc
+  · intro e ih hocc
+    simp only [rename_apply] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro es ih hocc
+    simp only [rename_apply] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro args ret iha ihr hocc
+    simp only [rename_apply, occurs_in, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hh =>
+        have := iha hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in, Bool.or_eq_true_iff]; exact Or.inl hl)
+        | inr hr => exact Or.inr hr
+    | inr hh =>
+        have := ihr hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in, Bool.or_eq_true_iff]; exact Or.inr hl)
+        | inr hr => exact Or.inr hr
+  · intro n xs ih hocc
+    simp only [rename_apply] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro t2 hvar hlist htuple hfun hcon hocc
+    cases t2 with
+    | tint => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tbool => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tstr => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tunit => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro hocc
+    simp only [rename_apply_list] at hocc
+    nomatch hocc
+  · intro h2 t2 ih2 ih1 hocc
+    simp only [rename_apply_list, occurs_in_list, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hh =>
+        have := ih2 hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inl hl)
+        | inr hr => exact Or.inr hr
+    | inr hh =>
+        have := ih1 hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inr hl)
+        | inr hr => exact Or.inr hr
+
+/-- any variable referenced by a build-renaming substitution is one of the
+    fresh ids it assigned — binding types are exactly the fresh tvars -/
+theorem renaming_refs_fresh (xs : List Int) (c : Int) (rs : Subst) (rn : Int) (v : Int)
+    (h : build_renaming xs c = Renaming.mk_renaming rs rn)
+    (hrefs : subst_refs v rs = true) :
+    c ≤ v ∧ v < rn := by
+  induction xs generalizing c rs rn with
+  | nil =>
+      simp only [build_renaming] at h
+      injection h with h1 h2
+      subst h1
+      simp only [subst_refs] at hrefs
+      nomatch hrefs
+  | cons hd tl ih =>
+      cases hrec : build_renaming tl (c + 1) with
+      | mk_renaming rs2 rn2 =>
+          simp only [build_renaming, hrec] at h
+          injection h with h1 h2
+          subst h1
+          subst h2
+          have hnext := build_renaming_next tl (c + 1) rs2 rn2 hrec
+          simp only [subst_refs, Bool.or_eq_true_iff] at hrefs
+          cases hrefs with
+          | inl hl =>
+              simp only [occurs_in] at hl
+              have hv : v = c := of_decide_eq_true hl
+              rw [hv]
+              constructor
+              · exact Int.le_refl c
+              · rw [hnext]
+                omega
+          | inr hr =>
+              obtain ⟨ihl, ihr⟩ := ih (c + 1) rs2 rn2 hrec hr
+              omega
+
+/-- capstone: variables in instantiated output either were already in the
+    scheme body or are fresh — instantiation never captures and never
+    invents variables outside [counter, next) -/
+theorem instantiate_output_vars (svars : List Int) (body : Tyx) (counter next : Int)
+    (itype : Tyx) (v : Int)
+    (h : instantiate (Scheme.mk_scheme svars body) counter = Inst_result.mk_inst itype next)
+    (hocc : occurs_in v itype = true) :
+    occurs_in v body = true ∨ (counter ≤ v ∧ v < next) := by
+  cases hbr : build_renaming svars counter with
+  | mk_renaming rs2 rn2 =>
+      simp only [instantiate, hbr] at h
+      injection h with hity hnext
+      subst hity
+      subst hnext
+      have := rename_vars_from body rs2 v hocc
+      cases this with
+      | inl hl => exact Or.inl hl
+      | inr hr => exact Or.inr (renaming_refs_fresh svars counter rs2 rn2 v hbr hr)
+
 end Unify
