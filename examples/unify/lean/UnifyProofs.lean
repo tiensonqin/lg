@@ -244,4 +244,113 @@ theorem resolve_compose (t : Tyx) (s : Subst) (id : Int) (ty : Tyx) :
     | tfun args ret => exact absurd rfl (hfun args ret)
     | tcon n xs => exact absurd rfl (hcon n xs)
 
+/-- list version of singleton composition -/
+theorem resolve_list_compose (ts : List Tyx) (s : Subst) (id : Int) (ty : Tyx) :
+    resolve_list ts (insert_bottom id ty s) =
+      resolve_list (resolve_list ts s) (Subst.scons id ty Subst.snil) := by
+  refine resolve_list.induct
+    (motive1 := fun ts s' => resolve_list ts (insert_bottom id ty s') =
+      resolve_list (resolve_list ts s') (Subst.scons id ty Subst.snil))
+    (motive2 := fun t s' => resolve t (insert_bottom id ty s') =
+      resolve (resolve t s') (Subst.scons id ty Subst.snil))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ts s
+  · intro s'
+    simp only [resolve_list]
+  · intro s' h t2 ih2 ih1
+    simp only [resolve_list]
+    rw [ih2, ih1]
+  · intro x'
+    simp only [insert_bottom, resolve]
+  · intro x' sid sty stail hdec ih
+    simp only [insert_bottom, resolve, hdec]
+    exact ih
+  · intro x' sid sty stail hdec ih
+    have hd : decide (x' = sid) = false := by
+      cases h2 : decide (x' = sid) <;> simp_all
+    simp only [insert_bottom, resolve, hd]
+    exact ih
+  · intro s' e ih
+    simp only [resolve]
+    rw [ih]
+  · intro s' es ih
+    simp only [resolve]
+    rw [ih]
+  · intro s' args ret iha ihr
+    simp only [resolve]
+    rw [iha, ihr]
+  · intro s' n xs ih
+    simp only [resolve]
+    rw [ih]
+  · intro t2 s' hvar hlist htuple hfun hcon
+    cases t2 with
+    | tint => simp only [resolve]
+    | tbool => simp only [resolve]
+    | tstr => simp only [resolve]
+    | tunit => simp only [resolve]
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
+/-- variables absent from a type are unaffected by the singleton binding:
+    corollary of resolve_insert with an empty tail. -/
+theorem resolve_occur_irrel (u : Tyx) (id : Int) (ty : Tyx)
+    (h : occurs_in id u = false) :
+    resolve u (Subst.scons id ty Subst.snil) = u := by
+  rw [resolve_insert id ty u Subst.snil h]
+  exact resolve_sn u
+
+/-- occurs-check compositionality: appending id ↦ ty at the bottom does not
+    change the resolution of any type whose resolution does not mention id.
+    This is the b-side of the binding case. -/
+theorem resolve_insert_irrel (t : Tyx) (s : Subst) (id : Int) (ty : Tyx)
+    (h : occurs_in id (resolve t s) = false) :
+    resolve t (insert_bottom id ty s) = resolve t s := by
+  rw [resolve_compose]
+  rw [resolve_insert id ty (resolve t s) Subst.snil h]
+  exact resolve_sn (resolve t s)
+
+/-- single-step extension preservation: an equation that holds under s
+    still holds after appending any binding at the bottom — both sides
+    compose through the same intermediate resolution. -/
+theorem ext_step (x y : Tyx) (s : Subst) (id : Int) (ty : Tyx)
+    (h : resolve x s = resolve y s) :
+    resolve x (insert_bottom id ty s) = resolve y (insert_bottom id ty s) := by
+  rw [resolve_compose, resolve_compose, h]
+
+/-- list version of extension preservation -/
+theorem ext_step_list (xs ys : List Tyx) (s : Subst) (id : Int) (ty : Tyx)
+    (h : resolve_list xs s = resolve_list ys s) :
+    resolve_list xs (insert_bottom id ty s) = resolve_list ys (insert_bottom id ty s) := by
+  rw [resolve_list_compose, resolve_list_compose, h]
+
+/-- substitution extension by bottom insertions: the invariant unify
+    maintains as it threads the substitution through recursive calls. -/
+inductive Extends : Subst → Subst → Prop where
+  | refl : (s : Subst) → Extends s s
+  | step : Extends s' s → (id : Int) → (ty : Tyx) → Extends (insert_bottom id ty s') s
+
+theorem extends_trans {a b c : Subst} (hab : Extends a b) (hbc : Extends b c) :
+    Extends a c := by
+  induction hab with
+  | refl => exact hbc
+  | step h id ty ih => exact Extends.step (ih hbc) id ty
+
+/-- extension preservation, general: resolution equations survive any
+    sequence of bottom insertions. -/
+theorem extends_preserve (x y : Tyx) (s s' : Subst)
+    (hext : Extends s' s) (h : resolve x s = resolve y s) :
+    resolve x s' = resolve y s' := by
+  induction hext with
+  | refl => exact h
+  | step hstep id ty ih => exact ext_step x y _ id ty (ih h)
+
+theorem extends_preserve_list (xs ys : List Tyx) (s s' : Subst)
+    (hext : Extends s' s) (h : resolve_list xs s = resolve_list ys s) :
+    resolve_list xs s' = resolve_list ys s' := by
+  induction hext with
+  | refl => exact h
+  | step hstep id ty ih => exact ext_step_list xs ys _ id ty (ih h)
+
 end Unify
