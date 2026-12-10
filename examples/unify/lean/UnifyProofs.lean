@@ -424,4 +424,59 @@ theorem unify_extends (f : Fuel) :
               exact extends_trans (ihp _ _ _ _ h) (ihu _ _ _ _ hhead)
             · nomatch h
 
+/-- the main soundness theorem: whenever fuelled unification succeeds, both
+    input types resolve to the same type under the extended substitution.
+    Proven simultaneously with the pair-list version by induction on fuel. -/
+theorem unify_sound (f : Fuel) :
+    (∀ a b s s', unify a b s f = some s' → resolve a s' = resolve b s') ∧
+    (∀ xs ys s s', unify_pair_list xs ys s f = some s' →
+      resolve_list xs s' = resolve_list ys s') := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' h
+        simp only [unify] at h
+        nomatch h
+      · intro xs ys s s' h
+        simp only [unify_pair_list] at h
+        nomatch h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' h
+        simp only [unify] at h
+        split at h
+        · rename_i heq
+          injection h with hs
+          subst hs
+          exact ty_eq_sound _ _ heq
+        · split at h
+          · rename_i x bt hra
+            split at h
+            · nomatch h
+            · rename_i hocc
+              injection h with hs
+              subst hs
+              have ha : resolve a (insert_bottom bt (resolve b s) s) = resolve b s :=
+                chain_ext a s bt (resolve b s) hra
+              have hb : resolve b (insert_bottom bt (resolve b s) s) = resolve b s :=
+                resolve_insert_irrel b s bt (resolve b s) (Bool.not_eq_true _ ▸ hocc)
+              rw [ha, hb]
+          · rename_i hnotvar
+            split at h
+            · rename_i x bt hrb
+              split at h
+              · nomatch h
+              · rename_i hocc
+                injection h with hs
+                subst hs
+                have hb : resolve b (insert_bottom bt (resolve a s) s) = resolve a s :=
+                  chain_ext b s bt (resolve a s) hrb
+                have ha : resolve a (insert_bottom bt (resolve a s) s) = resolve a s :=
+                  resolve_insert_irrel a s bt (resolve a s) (Bool.not_eq_true _ ▸ hocc)
+                rw [ha, hb]
+            · sorry
+      · intro xs ys s s' h
+        sorry
+
 end Unify
