@@ -24,31 +24,31 @@ def root_uuid : String :=
   "@root"
 
 def save_edit (u__153 : String) (content__154 : String) (ns__155 : (List Node)) : (List Node) :=
-  (match ns__155 with | [] => (([] : List Node)) | h__157 :: t__158 => (match h__157 with | Node.mk_node nu__159 nc__160 cs__161 => (if (nu__159 == u__153) then ((Node.mk_node nu__159 content__154 cs__161) :: t__158) else ((Node.mk_node nu__159 nc__160 cs__161) :: (save_edit u__153 content__154 t__158)))))
+  (match ns__155 with | [] => (([] : List Node)) | h__157 :: t__158 => (match h__157 with | Node.mk_node nu__159 nc__160 cs__161 => (if (decide (nu__159 = u__153)) then ((Node.mk_node nu__159 content__154 cs__161) :: t__158) else ((Node.mk_node nu__159 nc__160 cs__161) :: (save_edit u__153 content__154 t__158)))))
 
 def has_uuid (u__28 : String) (ns__29 : (List Node)) : Bool :=
-  (match ns__29 with | [] => false | h__31 :: t__32 => (if ((node_uuid h__31) == u__28) then true else (has_uuid u__28 t__32)))
+  (match ns__29 with | [] => false | h__31 :: t__32 => ((decide ((node_uuid h__31) = u__28)) || (has_uuid u__28 t__32)))
 
 def remove_uuid (u__33 : String) (ns__34 : (List Node)) : (List Node) :=
-  (match ns__34 with | [] => (([] : List Node)) | h__36 :: t__37 => (if ((node_uuid h__36) == u__33) then t__37 else (h__36 :: (remove_uuid u__33 t__37))))
+  (match ns__34 with | [] => (([] : List Node)) | h__36 :: t__37 => (if (decide ((node_uuid h__36) = u__33)) then t__37 else (h__36 :: (remove_uuid u__33 t__37))))
 
 def insert_after_uuid (a__38 : String) (xnode__39 : Node) (ns__40 : (List Node)) : (List Node) :=
-  (match ns__40 with | [] => (xnode__39 :: (([] : List Node))) | h__42 :: t__43 => (if ((node_uuid h__42) == a__38) then (h__42 :: (xnode__39 :: t__43)) else (h__42 :: (insert_after_uuid a__38 xnode__39 t__43))))
+  (match ns__40 with | [] => (xnode__39 :: (([] : List Node))) | h__42 :: t__43 => (if (decide ((node_uuid h__42) = a__38)) then (h__42 :: (xnode__39 :: t__43)) else (h__42 :: (insert_after_uuid a__38 xnode__39 t__43))))
 
 def swap_uuid (u__44 : String) (up__45 : Bool) (ns__46 : (List Node)) : (List Node) :=
-  (match ns__46 with | [] => (([] : List Node)) | n1__48 :: t1__49 => (match t1__49 with | [] => ns__46 | n2__50 :: rest__51 => (if (if (if (up__45 == false) then ((node_uuid n1__48) == u__44) else false) then true else (if (up__45 == true) then ((node_uuid n2__50) == u__44) else false)) then (n2__50 :: (n1__48 :: rest__51)) else (n1__48 :: (swap_uuid u__44 up__45 t1__49)))))
+  (match ns__46 with | [] => (([] : List Node)) | n1__48 :: t1__49 => (match t1__49 with | [] => ns__46 | n2__50 :: rest__51 => (if (((decide (up__45 = false)) && (decide ((node_uuid n1__48) = u__44))) || ((decide (up__45 = true)) && (decide ((node_uuid n2__50) = u__44)))) then (n2__50 :: (n1__48 :: rest__51)) else (n1__48 :: (swap_uuid u__44 up__45 t1__49)))))
 
 def indent_edit (u__52 : String) (ns__53 : (List Node)) : (List Node) :=
-  (match ns__53 with | [] => (([] : List Node)) | prev__55 :: t1__56 => (match t1__56 with | [] => ns__53 | n__57 :: rest__58 => (if ((node_uuid n__57) == u__52) then (match prev__55 with | Node.mk_node pu__59 pc__60 pcs__61 => ((Node.mk_node pu__59 pc__60 (nl_append pcs__61 n__57)) :: rest__58)) else (prev__55 :: (indent_edit u__52 t1__56)))))
+  (match ns__53 with | [] => (([] : List Node)) | prev__55 :: t1__56 => (match t1__56 with | [] => ns__53 | n__57 :: rest__58 => (if (decide ((node_uuid n__57) = u__52)) then (match prev__55 with | Node.mk_node pu__59 pc__60 pcs__61 => ((Node.mk_node pu__59 pc__60 (nl_append pcs__61 n__57)) :: rest__58)) else (prev__55 :: (indent_edit u__52 t1__56)))))
 
 def find_node (u__62 : String) (ns__63 : (List Node)) : (Option Node) :=
-  (match ns__63 with | [] => (none : Option Node) | h__65 :: t__66 => (if ((node_uuid h__65) == u__62) then (some h__65) else (find_node u__62 t__66)))
+  (match ns__63 with | [] => (none : Option Node) | h__65 :: t__66 => (if (decide ((node_uuid h__65) = u__62)) then (some h__65) else (find_node u__62 t__66)))
 
 def outdent_edit (u__67 : String) (ns__68 : (List Node)) : (List Node) :=
   (match ns__68 with | [] => (([] : List Node)) | n__70 :: rest__71 => (match n__70 with | Node.mk_node pu__72 pc__73 pcs__74 => (if (has_uuid u__67 pcs__74) then (match (find_node u__67 pcs__74) with | some ov__75 => (let unode__76 := ov__75; ((Node.mk_node pu__72 pc__73 (remove_uuid u__67 pcs__74)) :: (unode__76 :: rest__71))) | none => (n__70 :: rest__71)) else (n__70 :: (outdent_edit u__67 rest__71)))))
 
 def has_parent_of (u__78 : String) (ns__79 : (List Node)) : Bool :=
-  (match ns__79 with | [] => false | h__81 :: t__82 => (match h__81 with | Node.mk_node _pu__83 _pc__84 pcs__85 => (if (has_uuid u__78 pcs__85) then true else (has_parent_of u__78 t__82))))
+  (match ns__79 with | [] => false | h__81 :: t__82 => (match h__81 with | Node.mk_node _pu__83 _pc__84 pcs__85 => ((has_uuid u__78 pcs__85) || (has_parent_of u__78 t__82))))
 
 def insert_edit (after__112 : (Option String)) (xnode__113 : Node) (cs__114 : (List Node)) : (List Node) :=
   (match after__112 with | some ov__117 => (let a__118 := ov__117; (if (has_uuid a__118 cs__114) then (insert_after_uuid a__118 xnode__113 cs__114) else (nl_append cs__114 xnode__113))) | none => (xnode__113 :: cs__114))
@@ -79,12 +79,12 @@ def map_children_of_l (target__99 : String) (f__100 : ((List Node) → (List Nod
   (match ns__101 with | [] => (([] : List Node)) | h__103 :: t__104 => ((map_children_of target__99 f__100 h__103) :: (map_children_of_l target__99 f__100 t__104)))
 
 def map_children_of (target__105 : String) (f__106 : ((List Node) → (List Node))) (n__107 : Node) : Node :=
-  (match n__107 with | Node.mk_node u__109 c__110 cs__111 => (if (u__109 == target__105) then (Node.mk_node u__109 c__110 (f__106 cs__111)) else (Node.mk_node u__109 c__110 (map_children_of_l target__105 f__106 cs__111))))
+  (match n__107 with | Node.mk_node u__109 c__110 cs__111 => (if (decide (u__109 = target__105)) then (Node.mk_node u__109 c__110 (f__106 cs__111)) else (Node.mk_node u__109 c__110 (map_children_of_l target__105 f__106 cs__111))))
 
 end
 
 def doc_insert (d__119 : Doc) (parent__120 : String) (after__121 : (Option String)) (uuid__122 : String) (content__123 : String) : Doc :=
-  (let xnode__125 := (Node.mk_node uuid__122 content__123 (([] : List Node))); (match d__119 with | Doc.mk_doc rs__126 => (if (parent__120 == root_uuid) then (Doc.mk_doc (insert_edit after__121 xnode__125 rs__126)) else (Doc.mk_doc (map_children_of_l parent__120 (fun cs__127 => (insert_edit after__121 xnode__125 cs__127)) rs__126)))))
+  (let xnode__125 := (Node.mk_node uuid__122 content__123 (([] : List Node))); (match d__119 with | Doc.mk_doc rs__126 => (if (decide (parent__120 = root_uuid)) then (Doc.mk_doc (insert_edit after__121 xnode__125 rs__126)) else (Doc.mk_doc (map_children_of_l parent__120 (fun cs__127 => (insert_edit after__121 xnode__125 cs__127)) rs__126)))))
 
 def doc_delete (d__128 : Doc) (u__129 : String) : Doc :=
   (match d__128 with | Doc.mk_doc rs__131 => (Doc.mk_doc (deep_map_list (fun ns__132 => (has_uuid u__129 ns__132)) (fun ns__133 => (remove_uuid u__129 ns__133)) rs__131)))
@@ -120,7 +120,7 @@ def empty_doc : Doc :=
 
 mutual
 def node_lookup (u__188 : String) (n__189 : Node) : (Option String) :=
-  (match n__189 with | Node.mk_node u2__191 c__192 cs__193 => (if (u2__191 == u__188) then (some c__192) else (lookup_list u__188 cs__193)))
+  (match n__189 with | Node.mk_node u2__191 c__192 cs__193 => (if (decide (u2__191 = u__188)) then (some c__192) else (lookup_list u__188 cs__193)))
 
 def lookup_list (u__194 : String) (ns__195 : (List Node)) : (Option String) :=
   (match ns__195 with | [] => (none : Option String) | h__197 :: t__198 => (match (node_lookup u__194 h__197) with | some ov__199 => (let c__200 := ov__199; (some c__200)) | none => (lookup_list u__194 t__198)))
