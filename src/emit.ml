@@ -2286,6 +2286,12 @@ and emit_apply args =
     let o = "( " ^ op ^ " )" in
     let z = if String.contains op '.' then "0." else "0" in
     "(match " ^ xs ^ " with [] -> " ^ z ^ " | x :: r -> List.fold_left " ^ o ^ " x r)"
+  | EBuiltin "str" ->
+    (* variadic str: concatenate the printed elements with no separator *)
+    let elem_t =
+      (match repr (List.nth args 1).ety with
+       | TVec x | TList x | TSeq x | TSet x -> x | _ -> TAny) in
+    "(List.fold_left (fun acc x -> acc ^ (" ^ gen_printer elem_t ^ " x)) \"\" " ^ xs ^ ")"
   | _ ->
   (match repr (List.nth args 0).ety with
   | TFun (ts, _) ->

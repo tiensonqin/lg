@@ -1,0 +1,7 @@
+;; apply over variadic builtins: str concatenates all elements
+(ns applystr)
+
+(println (apply str ["a" "b" "c"]))
+(println (apply str []))
+(println (apply str '(1 2 3)))
+(println (apply str (repeat 2 "xy")))
