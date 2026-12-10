@@ -1264,4 +1264,118 @@ theorem instantiate_output_vars (svars : List Int) (body : Tyx) (counter next : 
       | inl hl => exact Or.inl hl
       | inr hr => exact Or.inr (renaming_refs_fresh svars counter rs2 rn2 v hbr hr)
 
+/- ---------- instantiation/substitution commutation ---------- -/
+
+/-- apply a function to every binding type in a substitution, keys
+    unchanged — spec-level operation for the commutation theorem, no
+    production counterpart (the renaming update exists only in proofs) -/
+def map_vals (f : Tyx → Tyx) : Subst → Subst
+  | Subst.snil => Subst.snil
+  | Subst.scons sid sty stail => Subst.scons sid (f sty) (map_vals f stail)
+
+/-- lookup commutes with map_vals as an option map — keys unchanged,
+    values transformed -/
+theorem map_vals_lookup (f : Tyx → Tyx) (s : Subst) (k : Int) :
+    subst_lookup k (map_vals f s) = (subst_lookup k s).map f := by
+  induction s with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [map_vals, subst_lookup]
+      split
+      · rfl
+      · exact ih
+
+/-- keys absent from a substitution mean lookups miss -/
+theorem not_bound_lookup_none (s : Subst) (k : Int)
+    (h : bound_in k s = false) :
+    subst_lookup k s = none := by
+  induction s with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [bound_in, Bool.or_eq_false_iff] at h
+      simp only [subst_lookup]
+      split
+      · rename_i hd
+        have hsym : k = sid := (of_decide_eq_true hd).symm
+        rw [hsym] at h
+        simp at h
+      · exact ih h.2
+
+/-- renaming a type that mentions no keys is the identity -/
+theorem rename_apply_no_keys (t : Tyx) (rs : Subst)
+    (h : ∀ x, occurs_in x t = true → subst_lookup x rs = none) :
+    rename_apply rs t = t := by
+  refine rename_apply.induct rs
+    (motive_1 := fun ts => (∀ x, occurs_in_list x ts = true → subst_lookup x rs = none) →
+      rename_apply_list rs ts = ts)
+    (motive_2 := fun t => (∀ x, occurs_in x t = true → subst_lookup x rs = none) →
+      rename_apply rs t = t)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t h
+  · intro x ov hlook hh
+    have := hh x (by simp [occurs_in])
+    rw [this] at hlook
+    nomatch hlook
+  · intro x hlook hh
+    simp only [rename_apply, hlook]
+  · intro e ih hh
+    simp only [rename_apply]
+    rw [ih]
+    intro v hv
+    apply hh
+    simp only [occurs_in]
+    exact hv
+  · intro es ih hh
+    simp only [rename_apply]
+    rw [ih]
+    intro v hv
+    apply hh
+    simp only [occurs_in]
+    exact hv
+  · intro args ret iha ihr hh
+    simp only [rename_apply]
+    have hha : ∀ x, occurs_in_list x args = true → subst_lookup x rs = none := by
+      intro x hx
+      apply hh
+      simp only [occurs_in, Bool.or_eq_true_iff]
+      exact Or.inl hx
+    have hhr : ∀ x, occurs_in x ret = true → subst_lookup x rs = none := by
+      intro x hx
+      apply hh
+      simp only [occurs_in, Bool.or_eq_true_iff]
+      exact Or.inr hx
+    rw [iha hha, ihr hhr]
+  · intro n xs ih hh
+    simp only [rename_apply]
+    rw [ih]
+    intro v hv
+    apply hh
+    simp only [occurs_in]
+    exact hv
+  · intro t2 hvar hlist htuple hfun hcon hh
+    cases t2 with
+    | tint => rfl
+    | tbool => rfl
+    | tstr => rfl
+    | tunit => rfl
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro hh
+    rfl
+  · intro h2 t2 ih2 ih1 hh
+    simp only [rename_apply_list]
+    have hh2 : ∀ x, occurs_in x h2 = true → subst_lookup x rs = none := by
+      intro x hx
+      apply hh
+      simp only [occurs_in_list, Bool.or_eq_true_iff]
+      exact Or.inl hx
+    have hh1 : ∀ x, occurs_in_list x t2 = true → subst_lookup x rs = none := by
+      intro x hx
+      apply hh
+      simp only [occurs_in_list, Bool.or_eq_true_iff]
+      exact Or.inr hx
+    rw [ih2 hh2, ih1 hh1]
+
 end Unify
