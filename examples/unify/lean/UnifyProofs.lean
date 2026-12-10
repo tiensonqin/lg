@@ -190,4 +190,58 @@ theorem chain_ext (a : Tyx) (s : Subst) (id : Int) (ty : Tyx) :
     | tfun args ret => exact absurd rfl (hfun args ret)
     | tcon n xs => exact absurd rfl (hcon n xs)
 
+/-- singleton composition: resolution under a bottom-extended substitution
+    equals resolution under the original substitution followed by resolution
+    under the singleton. This is the algebraic crux of the soundness proof:
+    scan-hit chains recurse identically because bottom insertion recurses
+    into every tail, and the singleton catches exactly the variables that
+    were unassigned before. -/
+theorem resolve_compose (t : Tyx) (s : Subst) (id : Int) (ty : Tyx) :
+    resolve t (insert_bottom id ty s) =
+      resolve (resolve t s) (Subst.scons id ty Subst.snil) := by
+  refine resolve.induct
+    (motive1 := fun ts s' => resolve_list ts (insert_bottom id ty s') =
+      resolve_list (resolve_list ts s') (Subst.scons id ty Subst.snil))
+    (motive2 := fun t s' => resolve t (insert_bottom id ty s') =
+      resolve (resolve t s') (Subst.scons id ty Subst.snil))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t s
+  · intro s'
+    simp only [resolve_list]
+  · intro s' h t2 ih2 ih1
+    simp only [resolve_list]
+    rw [ih2, ih1]
+  · intro x'
+    simp only [insert_bottom, resolve]
+  · intro x' sid sty stail hdec ih
+    simp only [insert_bottom, resolve, hdec]
+    exact ih
+  · intro x' sid sty stail hdec ih
+    have hd : decide (x' = sid) = false := by
+      cases h2 : decide (x' = sid) <;> simp_all
+    simp only [insert_bottom, resolve, hd]
+    exact ih
+  · intro s' e ih
+    simp only [resolve]
+    rw [ih]
+  · intro s' es ih
+    simp only [resolve]
+    rw [ih]
+  · intro s' args ret iha ihr
+    simp only [resolve]
+    rw [iha, ihr]
+  · intro s' n xs ih
+    simp only [resolve]
+    rw [ih]
+  · intro t2 s' hvar hlist htuple hfun hcon
+    cases t2 with
+    | tint => simp only [resolve]
+    | tbool => simp only [resolve]
+    | tstr => simp only [resolve]
+    | tunit => simp only [resolve]
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
 end Unify
