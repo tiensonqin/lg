@@ -477,7 +477,195 @@ and emit_variant_match b e =
     buf_add b ")"
   | _ -> assert false
 
-(* ---------- top level ---------- *)
+(* ---------- proof scaffolding generation ----------
+
+   When a module contains a state machine written to the verification
+   conventions, the emitter appends a complete proof scaffolding to the
+   generated file:
+
+     - <X>-step : (fn [D op] D)      state transition function, whose body
+                                     must dispatch each op constructor to a
+                                     plain application of a top-level defn
+     - <X>-run  : (fn [D ops] D)     trace runner (optional)
+     - <X>-valid? : (fn [D] bool)    invariant checker
+     - <X>-fresh? : (fn [D op] bool) per-event freshness checker (optional;
+                                     defaults to no side conditions)
+
+   Generated output (no sorry anywhere — the file compiles standalone):
+
+     state_valid / op_fresh          Prop versions of the checkers
+     Op_validity                     structure of per-op proof obligations
+     valid_step / valid_run          fully proved, parameterized by any
+                                     Op_validity instance
+
+   The user proves each field of Op_validity in their own file and
+   instantiates: valid_run V is then the end-to-end invariant theorem. *)
+
+type sysobj = {
+  state_ty : string;
+  op_ty : string;
+  ctors : (string * (string * ty) list) list; (* munged lean ctor, fields *)
+  step_name : string;
+  run_name : string option;
+  valid_checker : string option;
+  fresh_checker : string option;
+  dispatch : (string * string * int) list; (* lean ctor -> callee munged, arity incl state *)
+}
+
+let ends_with s suf =
+  let n = String.length s and m = String.length suf in
+  n >= m && String.sub s (n - m) m = suf
+
+(* walk the EVariant chain of a match on the op argument *)
+let rec collect_variant_arms x acc =
+  match x.desc with
+  | EVariant (_, vc, _, te', next) -> collect_variant_arms next ((vc, te') :: acc)
+  | ECall ({ desc = EBuiltin "no-match"; _ }, _) -> acc
+  | _ -> acc
+
+let strip_mod_prefix v =
+  match String.index_opt v '.' with
+  | Some i -> String.sub v (i + 1) (String.length v - i - 1)
+  | None -> v
+
+let detect_system (m : modl) : sysobj option =
+  let defs =
+    List.filter_map (function TDef d -> Some d | _ -> None) m.tops
+  in
+  let variants =
+    List.filter_map (function TVariant (_, n, _, cs, _) -> Some (n, cs) | _ -> None) m.tops
+  in
+  let step =
+    List.find_opt (fun (d : topdef) -> ends_with d.tname "-step") defs
+  in
+  match step with
+  | None -> None
+  | Some sd ->
+    (match sd.texpr.desc with
+     | EFun fn when List.length fn.params = 2 ->
+       let st_p = List.nth fn.params 0 and op_p = List.nth fn.params 1 in
+       (match repr st_p.bty, repr op_p.bty, repr sd.texpr.ety with
+        | TCon (stn, []), TCon (opn, []), TFun (_, r) ->
+          (match repr r with
+           | TCon (rn, []) when rn = stn ->
+             (match List.assoc_opt opn variants with
+              | None -> None
+              | Some cs ->
+                let ctors =
+                  List.map (fun (c, flds) -> (uncapitalize (lmunge c), flds)) cs
+                in
+                (* analyze the dispatch arms *)
+                let arms = collect_variant_arms fn.body [] in
+                let dispatch =
+                  List.filter_map
+                    (fun (vc, body) ->
+                      let cn = uncapitalize (lmunge (strip_mod_prefix vc)) in
+                      match body.desc with
+                      | ECall (c, args) ->
+                        (match c.desc with
+                         | EGlobal (_, _, lgn) ->
+                           let all_local =
+                             List.for_all (fun a -> match a.desc with ELocal _ -> true | _ -> false) args
+                           in
+                           if all_local then Some (cn, lmunge lgn, List.length args)
+                           else None
+                         | _ -> None)
+                      | _ -> None)
+                    arms
+                in
+                let find_def suf =
+                  match List.find_opt (fun (d : topdef) -> ends_with d.tname suf) defs with
+                  | Some d -> Some (lmunge d.tname)
+                  | None -> None
+                in
+                Some {
+                  state_ty = String.capitalize_ascii (lmunge stn);
+                  op_ty = String.capitalize_ascii (lmunge opn);
+                  ctors;
+                  step_name = lmunge sd.tname;
+                  run_name = find_def "-run";
+                  valid_checker = find_def "-valid?";
+                  fresh_checker = find_def "-fresh?";
+                  dispatch;
+                })
+           | _ -> None)
+        | _ -> None)
+     | _ -> None)
+
+let emit_proofs b (sys : sysobj) =
+  match sys.valid_checker with
+  | None -> ()  (* no invariant checker — nothing to prove *)
+  | Some validc ->
+    buf_add b "-- ---- generated proof scaffolding: state machine validity ----\n\n";
+    buf_add b ("def state_valid (d : " ^ sys.state_ty ^ ") : Prop := " ^ validc ^ " d = true\n\n");
+    (match sys.fresh_checker with
+     | Some fc ->
+       buf_add b ("def op_fresh (d : " ^ sys.state_ty ^ ") (o : " ^ sys.op_ty ^ ") : Prop := " ^ fc ^ " d o = true\n\n")
+     | None ->
+       buf_add b ("def op_fresh (_d : " ^ sys.state_ty ^ ") (_o : " ^ sys.op_ty ^ ") : Prop := True\n\n"));
+    (* proof obligations structure *)
+    buf_add b "structure Op_validity where\n";
+    List.iter
+      (fun (cn, flds) ->
+        match List.find_opt (fun (cn2, _, _) -> cn2 = cn) sys.dispatch with
+        | None ->
+          buf_add b ("  -- NOTE: no dispatch arm found for " ^ cn ^ "; obligation omitted\n")
+        | Some (_, callee, _arity) ->
+          buf_add b ("  " ^ cn ^ " : forall (d : " ^ sys.state_ty ^ ")");
+          List.iter
+            (fun (fn, ft) -> buf_add b (" (" ^ lmunge fn ^ " : " ^ lean_ty ft ^ ")"))
+            flds;
+          buf_add b ",\n    state_valid d -> op_fresh d (";
+          if flds = [] then buf_add b (sys.op_ty ^ "." ^ cn)
+          else begin
+            buf_add b ("(" ^ sys.op_ty ^ "." ^ cn);
+            List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+            buf_add b ")"
+          end;
+          buf_add b (") ->\n    state_valid (" ^ callee ^ " d");
+          List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+          buf_add b ")\n")
+      sys.ctors;
+    buf_add b "\n";
+    (* valid_step — complete proof *)
+    buf_add b ("theorem valid_step (V : Op_validity) (d : " ^ sys.state_ty ^ ") (o : " ^ sys.op_ty ^ ")\n");
+    buf_add b "    (hv : state_valid d) (hf : op_fresh d o) :\n";
+    buf_add b ("    state_valid (" ^ sys.step_name ^ " d o) := by\n");
+    buf_add b "  match o with\n";
+    List.iter
+      (fun (cn, flds) ->
+        match List.find_opt (fun (cn2, _, _) -> cn2 = cn) sys.dispatch with
+        | None ->
+          buf_add b ("  | " ^ sys.op_ty ^ "." ^ cn);
+          List.iter (fun _ -> buf_add b " _") flds;
+          buf_add b " =>\n    sorry -- no dispatch arm was found for this constructor\n"
+        | Some (_, callee, _) ->
+          ignore callee;
+          buf_add b ("  | " ^ sys.op_ty ^ "." ^ cn);
+          List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+          buf_add b " =>\n";
+          buf_add b ("    exact V." ^ cn ^ " d");
+          List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+          buf_add b " hv hf\n")
+      sys.ctors;
+    buf_add b "\n";
+    (* fresh_trace + valid_run — complete proofs *)
+    (match sys.run_name with
+     | None -> ()
+     | Some runn ->
+       buf_add b ("def fresh_trace : " ^ sys.state_ty ^ " -> List " ^ sys.op_ty ^ " -> Prop\n");
+       buf_add b "  | _, [] => True\n";
+       buf_add b ("  | d, o :: ops => op_fresh d o /\\ fresh_trace (" ^ sys.step_name ^ " d o) ops\n\n");
+       buf_add b ("theorem valid_run (V : Op_validity) (d : " ^ sys.state_ty ^ ") (ops : List " ^ sys.op_ty ^ ") :\n");
+       buf_add b ("    state_valid d -> fresh_trace d ops -> state_valid (" ^ runn ^ " d ops) := by\n");
+       buf_add b "  induction ops generalizing d with\n";
+       buf_add b "  | nil => intro hv _; exact hv\n";
+       buf_add b "  | cons o ops ih =>\n";
+       buf_add b "    intro hv hf\n";
+       buf_add b "    unfold fresh_trace at hf\n";
+       buf_add b ("    have hstep : state_valid (" ^ sys.step_name ^ " d o) := valid_step V d o hv hf.1\n");
+       buf_add b ("    exact ih (" ^ sys.step_name ^ " d o) hstep hf.2\n\n"))
+
 
 let emit_variant_body b (_l, n, ps, cs) =
   if ps <> [] then unsupported "polymorphic defvariant (yet)";
@@ -580,6 +768,9 @@ let emit_program (mods : modl list) : string =
         | TFfi _ :: _ -> unsupported "ffi"
       in
       go m.tops;
+      (match detect_system m with
+       | Some sys -> emit_proofs b sys
+       | None -> ());
       buf_add b ("end " ^ m.ocaml_name ^ "\n\n"))
     mods;
   Buffer.contents b

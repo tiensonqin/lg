@@ -265,6 +265,33 @@
 
 (def empty-doc (mk-doc nnil))
 
+;; ---------- invariant + freshness spec (for the proof scaffolding) ----------
+
+(defn sl-mem? [x xs]
+  (match xs
+    snil false
+    (scons h t) (if (= h x) true (sl-mem? x t))))
+
+(defn sl-nodup? [xs]
+  (match xs
+    snil true
+    (scons h t) (if (sl-mem? h t) false (sl-nodup? t))))
+
+;; the document invariant: no duplicated uuids anywhere in the tree
+(defn doc-valid? [d]
+  (sl-nodup? (doc-uuids d)))
+
+;; freshness side conditions per event: inserts must supply a uuid that
+;; does not exist anywhere in the current document
+(defn doc-fresh? [d o]
+  (match o
+    (op-insert _p _a uuid _c) (if (sl-mem? uuid (doc-uuids d)) false true)
+    (op-delete _u) true
+    (op-move _u _up) true
+    (op-indent _u) true
+    (op-outdent _u) true
+    (op-save _u _c) true))
+
 ;; ---------- lookup ----------
 
 (declare ^(fn [string nodelist] (option string)) lookup-list)
