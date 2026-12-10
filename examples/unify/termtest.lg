@@ -1,0 +1,24 @@
+;; termtest.lg — termination measure end-to-end test (binary tree version)
+(ns termtest)
+
+(defvariant bx
+  (bleaf)
+  (bnode [l bx] [r bx]))
+
+(defn bx-size [t]
+  (match t
+    bleaf 1
+    (bnode l r) (+ 1 (bx-size l) (bx-size r))))
+
+;; non-structural recursion: peels two left-spine levels and rebuilds one —
+;; structurally invisible to Lean, but the size measure strictly decreases.
+;; the decreasing script proves positivity inline (induction) then omega.
+(defn ^{:termination (bx-size t)
+        :decreasing "have pos : forall x, 0 < bx_size x := (by intro x; induction x <;> simp only [bx_size] <;> try omega); have h2 := pos r__8; have h3 := pos ll__9; have h4 := pos lr__10; simp [bx_size]; omega"}
+  peelb [t]
+  (match t
+    (bnode l r)
+      (match l
+        (bnode ll lr) (peelb (bnode ll lr))
+        bleaf 0)
+    bleaf 0))

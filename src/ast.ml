@@ -109,6 +109,8 @@ type topdef = {
   mutable tmode : mode;
   mutable timplicit : ty option;  (* ^{implicit T} on the def name *)
   tdoc : string option;           (* "doc" form after the name *)
+  tterm : form list option;  (* ^{:termination (..)} measure exprs *)
+  tdecr : string option;            (* ^{:decreasing ".."} tactic script *)
 }
 
 (* FFI selector: OCaml `external` stub, ctypes dynamic symbol, or

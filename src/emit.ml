@@ -2677,10 +2677,22 @@ let rec refs_in acc e =
    other transitively (a real recursion cycle, self-loops included) need one
    `let rec .. and ..`; everything else is emitted as plain `let`, which is
    what keeps the emitted OCaml polymorphic across the module *)
+
+(* free symbols of a termination measure form: they create emission-order
+   dependencies exactly like body references, or a measure would name a
+   function not yet emitted *)
+let rec measure_refs acc f =
+  match f with
+  | Syntax.Atom (_, Syntax.Symbol n) -> n :: acc
+  | Syntax.Meta (_, _, inner) -> measure_refs acc inner
+  | Syntax.List (_, xs) -> List.fold_left measure_refs acc xs
+  | Syntax.Vector (_, xs) -> Array.fold_left measure_refs acc xs
+  | _ -> acc
+
 let fn_groups (ds : topdef list) : (bool * topdef list) list =
   let names = List.map (fun d -> d.tname) ds in
   let tbl = Hashtbl.create 16 in
-  List.iter (fun d -> Hashtbl.replace tbl d.tname (refs_in [] d.texpr)) ds;
+  List.iter (fun d -> Hashtbl.replace tbl d.tname (refs_in [] d.texpr @ (match d.tterm with Some es -> List.fold_left measure_refs [] es | None -> []))) ds;
   (* transitive refs of n, restricted to names in this run. Plain DFS —
      a shared visited set per call; no memo (a memoized result would be
      poisoned by whichever ancestors happened to be on the DFS path). *)

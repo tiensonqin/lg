@@ -76,7 +76,13 @@ let detect_listlike n cs =
   | [ nilc ], [ (consc, [ (_, hdty); (_, tlty) ]) ] ->
     (match repr tlty with
      | TCon (tn, []) when tn = n ->
-       Hashtbl.replace listlike n (hdty, lmunge nilc, lmunge consc)
+       (* the head field must be the ELEMENT type, not the type itself —
+           a binary tree (one nullary ctor, one binary ctor whose fields are
+           both the type) is not a list; treating it as one makes lean_ty
+           expand TCon -> List TCon -> List List TCon ... forever *)
+       (match repr hdty with
+        | TCon (tn2, []) when tn2 = n -> ()
+        | _ -> Hashtbl.replace listlike n (hdty, lmunge nilc, lmunge consc))
      | _ -> ())
   | _ -> ()
 
@@ -732,6 +738,38 @@ let emit_variant_body b (_l, n, ps, cs) =
 
 let emit_variant b v = emit_variant_body b v
 
+
+(* measure form translation: ^{:termination ..} exprs are raw forms over
+   the function's parameters. params is an assoc of lg-name -> lean binder
+   name so references resolve to the suffixed binders actually emitted.
+   Supported: param/global references, integer literals, applications,
+   arithmetic — the measure language, not arbitrary lg. *)
+let rec emit_measure params f =
+  match f with
+  | Syntax.Atom (_, Syntax.Symbol n) ->
+    (match List.assoc_opt n params with
+     | Some ln -> ln
+     | None -> safe (lmunge n))
+  | Syntax.Atom (_, Syntax.Int i) -> string_of_int i
+  | Syntax.List (_, Syntax.Atom (_, Syntax.Symbol op) :: args)
+    when List.mem op [ "+"; "-"; "*" ] && List.length args = 2 ->
+    "(" ^ emit_measure params (List.nth args 0) ^ " " ^ op ^ " " ^ emit_measure params (List.nth args 1) ^ ")"
+  | Syntax.List (_, Syntax.Atom (_, Syntax.Symbol f2) :: args) ->
+    "(" ^ safe (lmunge f2) ^ String.concat "" (List.map (fun a -> " " ^ emit_measure params a) args) ^ ")"
+  | _ -> unsupported "measure expression shape"
+
+let emit_termination b d params =
+  (match d.tterm with
+   | Some es ->
+     let ms = List.map (emit_measure params) es in
+     (match ms with
+      | [ one ] -> buf_add b ("\ntermination_by (" ^ one ^ ").toNat")
+      | _ -> buf_add b ("\ntermination_by (" ^ String.concat ", " (List.map (fun x -> "(" ^ x ^ ").toNat") ms) ^ ")"))
+   | None -> ());
+  (match d.tdecr with
+   | Some t -> buf_add b ("\ndecreasing_by " ^ t ^ "\n")
+   | None -> ())
+
 let emit_topdef b (d : topdef) =
   match d.texpr.desc with
   | EFun fn ->
@@ -749,6 +787,8 @@ let emit_topdef b (d : topdef) =
     in
     buf_add b (": " ^ lean_ty ret ^ " :=\n  ");
     emit_expr b fn.body;
+    let param_names = List.map (fun p -> (p.bname, safe (binder_name p))) fn.params in
+    emit_termination b d param_names;
     buf_add b "\n"
   | _ ->
     buf_add b ("def " ^ safe (lmunge d.tname) ^ " : " ^ lean_ty (repr d.texpr.ety) ^ " :=\n  ");
