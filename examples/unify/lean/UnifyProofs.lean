@@ -424,6 +424,322 @@ theorem unify_extends (f : Fuel) :
               exact extends_trans (ihp _ _ _ _ h) (ihu _ _ _ _ hhead)
             · nomatch h
 
+/-- v occurs in any binding type of the substitution -/
+def subst_refs (v : Int) : Subst → Bool
+  | Subst.snil => false
+  | Subst.scons _ ty stail => occurs_in v ty || subst_refs v stail
+
+/-- v is bound anywhere in the substitution -/
+def bound_in (v : Int) : Subst → Bool
+  | Subst.snil => false
+  | Subst.scons sid _ stail => decide (v = sid) || bound_in v stail
+
+/-- triangularity: the positional invariant scan-resolution needs.
+    Reading the cons decomposition: deeper bindings must not reference the
+    head variable (no back-references — references only point downward),
+    and the head binding must not reference itself. -/
+def triangular : Subst → Prop
+  | Subst.snil => True
+  | Subst.scons x ty stail =>
+      triangular stail ∧ subst_refs x stail = false ∧ (∀ v, occurs_in v ty = true → v ≠ x)
+
+/-- variables in resolution output come from the input type or from the
+    substitution's binding types — resolution only rearranges, never invents.
+    Triangularity-independent. -/
+theorem vars_from (t : Tyx) (s : Subst) (v : Int) :
+    occurs_in v (resolve t s) = true →
+    occurs_in v t = true ∨ subst_refs v s = true := by
+  refine resolve.induct
+    (motive1 := fun ts s' => occurs_in_list v (resolve_list ts s') = true →
+      occurs_in_list v ts = true ∨ subst_refs v s' = true)
+    (motive2 := fun t s' => occurs_in v (resolve t s') = true →
+      occurs_in v t = true ∨ subst_refs v s' = true)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t s
+  · intro s' h
+    simp only [resolve_list] at h
+    nomatch h
+  · intro s' h2 t2 ih2 ih1 hocc
+    simp only [resolve_list, occurs_in_list, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hh =>
+        have := ih2 hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inl hl)
+        | inr hr => exact Or.inr hr
+    | inr hh =>
+        have := ih1 hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inr hl)
+        | inr hr => exact Or.inr hr
+  · intro x' hocc
+    simp only [resolve] at hocc
+    exact Or.inl hocc
+  · intro x' sid sty stail hdec ih hocc
+    simp only [resolve, hdec] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl =>
+        exact Or.inr (by simp only [subst_refs, Bool.or_eq_true_iff]; exact Or.inl hl)
+    | inr hr =>
+        exact Or.inr (by simp only [subst_refs, Bool.or_eq_true_iff]; exact Or.inr hr)
+  · intro x' sid sty stail hdec ih hocc
+    have hd : decide (x' = sid) = false := by
+      cases h2 : decide (x' = sid) <;> simp_all
+    simp only [resolve, hd] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr =>
+        exact Or.inr (by simp only [subst_refs, Bool.or_eq_true_iff]; exact Or.inr hr)
+  · intro s' e ih hocc
+    simp only [resolve] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro s' es ih hocc
+    simp only [resolve] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro s' args ret iha ihr hocc
+    simp only [resolve, occurs_in, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hh =>
+        have := iha hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in, Bool.or_eq_true_iff]; exact Or.inl hl)
+        | inr hr => exact Or.inr hr
+    | inr hh =>
+        have := ihr hh
+        cases this with
+        | inl hl => exact Or.inl (by simp only [occurs_in, Bool.or_eq_true_iff]; exact Or.inr hl)
+        | inr hr => exact Or.inr hr
+  · intro s' n xs ih hocc
+    simp only [resolve] at hocc
+    have := ih hocc
+    cases this with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro t2 s' hvar hlist htuple hfun hcon hocc
+    cases t2 with
+    | tint => simp only [resolve] at hocc; nomatch hocc
+    | tbool => simp only [resolve] at hocc; nomatch hocc
+    | tstr => simp only [resolve] at hocc; nomatch hocc
+    | tunit => simp only [resolve] at hocc; nomatch hocc
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
+/-- resolution output variables are globally unbound under triangularity:
+    if v occurs in resolve t s, then v is not bound anywhere in s.
+    This is the key property making scan-resolution well-behaved. -/
+theorem output_vars_unbound (t : Tyx) (s : Subst) (htri : triangular s) (v : Int) :
+    occurs_in v (resolve t s) = true → bound_in v s = false := by
+  refine resolve.induct
+    (motive1 := fun ts s' => triangular s' → occurs_in_list v (resolve_list ts s') = true →
+      bound_in v s' = false)
+    (motive2 := fun t s' => triangular s' → occurs_in v (resolve t s') = true →
+      bound_in v s' = false)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t s htri
+  · intro s' _ hocc
+    simp only [resolve_list] at hocc
+    nomatch hocc
+  · intro s' h2 t2 ih2 ih1 htri hocc
+    simp only [resolve_list, occurs_in_list, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hh => exact ih2 htri hh
+    | inr hh => exact ih1 htri hh
+  · intro x' _ hocc
+    rfl
+  · intro x' sid sty stail hdec ih htri hocc
+    obtain ⟨htri_tail, hrefs, hself⟩ := htri
+    simp only [resolve, hdec] at hocc
+    simp only [bound_in, Bool.or_eq_false_iff]
+    refine ⟨?_, ih htri_tail hocc⟩
+    cases hdec2 : decide (v = sid) with
+    | false => rfl
+    | true =>
+        have hvs : v = sid := of_decide_eq_true hdec2
+        have hxs : x' = sid := of_decide_eq_true hdec
+        rw [hvs] at hocc
+        have hf := vars_from sty stail sid hocc
+        cases hf with
+        | inl hl =>
+            exact absurd rfl (hself sid hl)
+        | inr hr =>
+            rw [hrefs] at hr
+            nomatch hr
+  · intro x' sid sty stail hdec ih htri hocc
+    obtain ⟨htri_tail, hrefs, hself⟩ := htri
+    have hd : decide (x' = sid) = false := by
+      cases h2 : decide (x' = sid) <;> simp_all
+    simp only [resolve] at hocc
+    rw [hd] at hocc
+    simp only [bound_in, Bool.or_eq_false_iff]
+    refine ⟨?_, ih htri_tail hocc⟩
+    cases hdec2 : decide (v = sid) with
+    | false => rfl
+    | true =>
+        have hvs : v = sid := of_decide_eq_true hdec2
+        have hf := vars_from (Tyx.tvar x') stail v hocc
+        cases hf with
+        | inl hl =>
+            simp only [occurs_in] at hl
+            have hvx : v = x' := of_decide_eq_true hl
+            have hxv : x' = v := hvx.symm
+            rw [hxv, hvs] at hd
+            simp at hd
+        | inr hr =>
+            rw [hvs, hrefs] at hr
+            nomatch hr
+  · intro s' e ih htri hocc
+    simp only [resolve, occurs_in] at hocc
+    exact ih htri hocc
+  · intro s' es ih htri hocc
+    simp only [resolve, occurs_in] at hocc
+    exact ih htri hocc
+  · intro s' args ret iha ihr htri hocc
+    simp only [resolve, occurs_in, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hh => exact iha htri hh
+    | inr hh => exact ihr htri hh
+  · intro s' n xs ih htri hocc
+    simp only [resolve, occurs_in] at hocc
+    exact ih htri hocc
+  · intro t2 s' hvar hlist htuple hfun hcon htri hocc
+    cases t2 with
+    | tint => simp only [resolve, occurs_in] at hocc; nomatch hocc
+    | tbool => simp only [resolve, occurs_in] at hocc; nomatch hocc
+    | tstr => simp only [resolve, occurs_in] at hocc; nomatch hocc
+    | tunit => simp only [resolve, occurs_in] at hocc; nomatch hocc
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
+/-- a type whose variables are all unbound in s is a fixed point of
+    resolution: every variable scan misses and composites recurse. -/
+theorem resolve_unbound_fixed (u : Tyx) (s : Subst)
+    (h : ∀ v, occurs_in v u = true → bound_in v s = false) :
+    resolve u s = u := by
+  refine resolve.induct
+    (motive1 := fun ts s' => (∀ v, occurs_in_list v ts = true → bound_in v s' = false) →
+      resolve_list ts s' = ts)
+    (motive2 := fun t s' => (∀ v, occurs_in v t = true → bound_in v s' = false) →
+      resolve t s' = t)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ u s h
+  · intro s' _
+    simp only [resolve_list]
+  · intro s' h2 t2 ih2 ih1 hh
+    simp only [resolve_list]
+    have hh2 : ∀ v, occurs_in v h2 = true → bound_in v s' = false := by
+      intro v hv
+      apply hh
+      simp only [occurs_in_list, Bool.or_eq_true_iff]
+      exact Or.inl hv
+    have hh1 : ∀ v, occurs_in_list v t2 = true → bound_in v s' = false := by
+      intro v hv
+      apply hh
+      simp only [occurs_in_list, Bool.or_eq_true_iff]
+      exact Or.inr hv
+    rw [ih2 hh2, ih1 hh1]
+  · intro x' hh
+    simp only [resolve]
+  · intro x' sid sty stail hdec ih hh
+    have hb := hh x' (by simp [occurs_in])
+    simp only [bound_in, Bool.or_eq_false_iff] at hb
+    rw [hdec] at hb
+    simp at hb
+  · intro x' sid sty stail hdec ih hh
+    simp only [resolve]
+    have hb := hh x' (by simp [occurs_in])
+    simp only [bound_in, Bool.or_eq_false_iff] at hb
+    rw [hb.1]
+    exact ih (by
+      intro v hv
+      have hbv := hh v hv
+      simp only [bound_in, Bool.or_eq_false_iff] at hbv
+      exact hbv.2)
+  · intro s' e ih hh
+    simp only [resolve]
+    rw [ih]
+    intro v hv
+    apply hh
+    simp only [occurs_in]
+    exact hv
+  · intro s' es ih hh
+    simp only [resolve]
+    rw [ih]
+    intro v hv
+    apply hh
+    simp only [occurs_in]
+    exact hv
+  · intro s' args ret iha ihr hh
+    simp only [resolve]
+    have hha : ∀ v, occurs_in_list v args = true → bound_in v s' = false := by
+      intro v hv
+      apply hh
+      simp only [occurs_in, Bool.or_eq_true_iff]
+      exact Or.inl hv
+    have hhr : ∀ v, occurs_in v ret = true → bound_in v s' = false := by
+      intro v hv
+      apply hh
+      simp only [occurs_in, Bool.or_eq_true_iff]
+      exact Or.inr hv
+    rw [iha hha, ihr hhr]
+  · intro s' n xs ih hh
+    simp only [resolve]
+    rw [ih]
+    intro v hv
+    apply hh
+    simp only [occurs_in]
+    exact hv
+  · intro t2 s' hvar hlist htuple hfun hcon hh
+    cases t2 with
+    | tint => simp only [resolve]
+    | tbool => simp only [resolve]
+    | tstr => simp only [resolve]
+    | tunit => simp only [resolve]
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
+/-- resolution is idempotent under triangularity: output variables are
+    globally unbound, so rescanning changes nothing. -/
+theorem resolve_idem (a : Tyx) (s : Subst) (htri : triangular s) :
+    resolve (resolve a s) s = resolve a s :=
+  resolve_unbound_fixed (resolve a s) s (output_vars_unbound a s htri)
+
+/-- re-resolution identity under triangularity: extending the substitution
+    and resolving in one pass equals resolving in two stages. The base case
+    is idempotence; each step is pure singleton-composition algebra, which
+    is unconditional. -/
+theorem reresolve (a : Tyx) (s s' : Subst) (hext : Extends s' s) :
+    triangular s → resolve a s' = resolve (resolve a s) s' := by
+  induction hext with
+  | refl =>
+      intro htri
+      exact (resolve_idem a _ htri).symm
+  | step hstep id ty ih =>
+      intro htri
+      rw [resolve_compose a _ id ty, resolve_compose (resolve a _) _ id ty, ih htri]
+
+/-- triangularity is preserved by bottom-insertion of a fully-resolved
+    binding whose variables are unbound and which passes the occurs check -/
+theorem triangular_insert (s : Subst) (id : Int) (ty : Tyx)
+    (htri : triangular s)
+    (hunbound : ∀ v, occurs_in v ty = true → bound_in v s = false)
+    (hself : occurs_in id ty = false) :
+    triangular (insert_bottom id ty s) := by
+  sorry
+
 /-- the main soundness theorem: whenever fuelled unification succeeds, both
     input types resolve to the same type under the extended substitution.
     Proven simultaneously with the pair-list version by induction on fuel. -/
