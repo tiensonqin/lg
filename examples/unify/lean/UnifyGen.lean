@@ -24,42 +24,45 @@ inductive Subst where
 def subst_lookup (id__1 : Int) (s__2 : Subst) : (Option Tyx) :=
   (match s__2 with | Subst.snil => (none : Option Tyx) | Subst.scons sid__4 sty__5 stail__6 => (if (decide (sid__4 = id__1)) then (some sty__5) else (subst_lookup id__1 stail__6)))
 
-def ty_eq (a__44 : Tyx) (b__45 : Tyx) : Bool :=
-  (match a__44 with | Tyx.tint => (match b__45 with | Tyx.tint => true | _ => false) | Tyx.tbool => (match b__45 with | Tyx.tbool => true | _ => false) | Tyx.tstr => (match b__45 with | Tyx.tstr => true | _ => false) | Tyx.tunit => (match b__45 with | Tyx.tunit => true | _ => false) | Tyx.tvar ia__47 => (match b__45 with | Tyx.tvar ib__48 => (decide (ia__47 = ib__48)) | _ => false) | _ => false)
+def insert_bottom (x__7 : Int) (ty__8 : Tyx) (s__9 : Subst) : Subst :=
+  (match s__9 with | Subst.snil => (Subst.scons x__7 ty__8 Subst.snil) | Subst.scons sid__11 sty__12 stail__13 => (Subst.scons sid__11 sty__12 (insert_bottom x__7 ty__8 stail__13)))
+
+def ty_eq (a__51 : Tyx) (b__52 : Tyx) : Bool :=
+  (match a__51 with | Tyx.tint => (match b__52 with | Tyx.tint => true | _ => false) | Tyx.tbool => (match b__52 with | Tyx.tbool => true | _ => false) | Tyx.tstr => (match b__52 with | Tyx.tstr => true | _ => false) | Tyx.tunit => (match b__52 with | Tyx.tunit => true | _ => false) | Tyx.tvar ia__54 => (match b__52 with | Tyx.tvar ib__55 => (decide (ia__54 = ib__55)) | _ => false) | _ => false)
 
 mutual
-def resolve_list (ts__7 : (List Tyx)) (s__8 : Subst) : (List Tyx) :=
-  (match ts__7 with | [] => (([] : List Tyx)) | h__10 :: t__11 => ((resolve h__10 s__8) :: (resolve_list t__11 s__8)))
-termination_by (((sizeOf s__8)), ((sizeOf ts__7)))
+def resolve_list (ts__14 : (List Tyx)) (s__15 : Subst) : (List Tyx) :=
+  (match ts__14 with | [] => (([] : List Tyx)) | h__17 :: t__18 => ((resolve h__17 s__15) :: (resolve_list t__18 s__15)))
+termination_by (((sizeOf s__15)), ((sizeOf ts__14)))
 decreasing_by all_goals simp_wf <;> first | (apply Prod.Lex.left; simp; omega) | (apply Prod.Lex.right; simp; omega) | omega
 
 
-def resolve (t__12 : Tyx) (s__13 : Subst) : Tyx :=
-  (match t__12 with | Tyx.tvar x__15 => (match s__13 with | Subst.snil => t__12 | Subst.scons id__16 ty__17 rest__18 => (if (decide (x__15 = id__16)) then (resolve ty__17 rest__18) else (resolve t__12 rest__18))) | Tyx.tlist e__19 => (Tyx.tlist (resolve e__19 s__13)) | Tyx.ttuple es__20 => (Tyx.ttuple (resolve_list es__20 s__13)) | Tyx.tfun args__21 ret__22 => (Tyx.tfun (resolve_list args__21 s__13) (resolve ret__22 s__13)) | Tyx.tcon n__23 xs__24 => (Tyx.tcon n__23 (resolve_list xs__24 s__13)) | _ => t__12)
-termination_by (((sizeOf s__13)), ((sizeOf t__12)))
+def resolve (t__19 : Tyx) (s__20 : Subst) : Tyx :=
+  (match t__19 with | Tyx.tvar x__22 => (match s__20 with | Subst.snil => t__19 | Subst.scons id__23 ty__24 rest__25 => (if (decide (x__22 = id__23)) then (resolve ty__24 rest__25) else (resolve t__19 rest__25))) | Tyx.tlist e__26 => (Tyx.tlist (resolve e__26 s__20)) | Tyx.ttuple es__27 => (Tyx.ttuple (resolve_list es__27 s__20)) | Tyx.tfun args__28 ret__29 => (Tyx.tfun (resolve_list args__28 s__20) (resolve ret__29 s__20)) | Tyx.tcon n__30 xs__31 => (Tyx.tcon n__30 (resolve_list xs__31 s__20)) | _ => t__19)
+termination_by (((sizeOf s__20)), ((sizeOf t__19)))
 decreasing_by all_goals simp_wf <;> first | (apply Prod.Lex.left; simp; omega) | (apply Prod.Lex.right; simp; omega) | omega
 
 
 end
 
 mutual
-def occurs_in_list (x__25 : Int) (ts__26 : (List Tyx)) : Bool :=
-  (match ts__26 with | [] => false | h__28 :: t__29 => ((occurs_in x__25 h__28) || (occurs_in_list x__25 t__29)))
+def occurs_in_list (x__32 : Int) (ts__33 : (List Tyx)) : Bool :=
+  (match ts__33 with | [] => false | h__35 :: t__36 => ((occurs_in x__32 h__35) || (occurs_in_list x__32 t__36)))
 
-def occurs_in (x__30 : Int) (t__31 : Tyx) : Bool :=
-  (match t__31 with | Tyx.tvar id__33 => (decide (x__30 = id__33)) | Tyx.tlist e__34 => (occurs_in x__30 e__34) | Tyx.ttuple es__35 => (occurs_in_list x__30 es__35) | Tyx.tfun args__36 ret__37 => ((occurs_in_list x__30 args__36) || (occurs_in x__30 ret__37)) | Tyx.tcon _n__38 xs__39 => (occurs_in_list x__30 xs__39) | _ => false)
+def occurs_in (x__37 : Int) (t__38 : Tyx) : Bool :=
+  (match t__38 with | Tyx.tvar id__40 => (decide (x__37 = id__40)) | Tyx.tlist e__41 => (occurs_in x__37 e__41) | Tyx.ttuple es__42 => (occurs_in_list x__37 es__42) | Tyx.tfun args__43 ret__44 => ((occurs_in_list x__37 args__43) || (occurs_in x__37 ret__44)) | Tyx.tcon _n__45 xs__46 => (occurs_in_list x__37 xs__46) | _ => false)
 
 end
 
-def occurs (x__40 : Int) (t__41 : Tyx) (s__42 : Subst) : Bool :=
-  (occurs_in x__40 (resolve t__41 s__42))
+def occurs (x__47 : Int) (t__48 : Tyx) (s__49 : Subst) : Bool :=
+  (occurs_in x__47 (resolve t__48 s__49))
 
 mutual
-def unify_pair_list (xs__49 : (List Tyx)) (ys__50 : (List Tyx)) (s__51 : Subst) (f__52 : Fuel) : (Option Subst) :=
-  (match f__52 with | Fuel.fz => (none : Option Subst) | Fuel.fs fp__54 => (match xs__49 with | [] => (match ys__50 with | [] => (some s__51) | _ => (none : Option Subst)) | hx__55 :: tx__56 => (match ys__50 with | [] => (none : Option Subst) | hy__57 :: ty__58 => (match (unify hx__55 hy__57 s__51 fp__54) with | some ov__59 => (let s2__60 := ov__59; (unify_pair_list tx__56 ty__58 s2__60 fp__54)) | none => (none : Option Subst)))))
+def unify_pair_list (xs__56 : (List Tyx)) (ys__57 : (List Tyx)) (s__58 : Subst) (f__59 : Fuel) : (Option Subst) :=
+  (match f__59 with | Fuel.fz => (none : Option Subst) | Fuel.fs fp__61 => (match xs__56 with | [] => (match ys__57 with | [] => (some s__58) | _ => (none : Option Subst)) | hx__62 :: tx__63 => (match ys__57 with | [] => (none : Option Subst) | hy__64 :: ty__65 => (match (unify hx__62 hy__64 s__58 fp__61) with | some ov__66 => (let s2__67 := ov__66; (unify_pair_list tx__63 ty__65 s2__67 fp__61)) | none => (none : Option Subst)))))
 
-def unify (a__62 : Tyx) (b__63 : Tyx) (s__64 : Subst) (f__65 : Fuel) : (Option Subst) :=
-  (match f__65 with | Fuel.fz => (none : Option Subst) | Fuel.fs fp__67 => (let ra__68 := (resolve a__62 s__64); (let rb__69 := (resolve b__63 s__64); (if (ty_eq ra__68 rb__69) then (some s__64) else (match ra__68 with | Tyx.tvar id__70 => (if (occurs_in id__70 rb__69) then (none : Option Subst) else (some (Subst.scons id__70 rb__69 s__64))) | _ => (match rb__69 with | Tyx.tvar id__71 => (if (occurs_in id__71 ra__68) then (none : Option Subst) else (some (Subst.scons id__71 ra__68 s__64))) | _ => (match ra__68 with | Tyx.tlist ea__72 => (match rb__69 with | Tyx.tlist eb__73 => (unify ea__72 eb__73 s__64 fp__67) | _ => (none : Option Subst)) | Tyx.ttuple xa__74 => (match rb__69 with | Tyx.ttuple xb__75 => (unify_pair_list xa__74 xb__75 s__64 fp__67) | _ => (none : Option Subst)) | Tyx.tfun aa__76 ra2__77 => (match rb__69 with | Tyx.tfun ab__78 rb2__79 => (match (unify_pair_list aa__76 ab__78 s__64 fp__67) with | some ov__80 => (let s2__81 := ov__80; (unify ra2__77 rb2__79 s2__81 fp__67)) | none => (none : Option Subst)) | _ => (none : Option Subst)) | Tyx.tcon na__83 xa__84 => (match rb__69 with | Tyx.tcon nb__85 xb__86 => (if (decide (na__83 = nb__85)) then (unify_pair_list xa__84 xb__86 s__64 fp__67) else (none : Option Subst)) | _ => (none : Option Subst)) | _ => (none : Option Subst))))))))
+def unify (a__69 : Tyx) (b__70 : Tyx) (s__71 : Subst) (f__72 : Fuel) : (Option Subst) :=
+  (match f__72 with | Fuel.fz => (none : Option Subst) | Fuel.fs fp__74 => (let ra__75 := (resolve a__69 s__71); (let rb__76 := (resolve b__70 s__71); (if (ty_eq ra__75 rb__76) then (some s__71) else (match ra__75 with | Tyx.tvar id__77 => (if (occurs_in id__77 rb__76) then (none : Option Subst) else (some (insert_bottom id__77 rb__76 s__71))) | _ => (match rb__76 with | Tyx.tvar id__78 => (if (occurs_in id__78 ra__75) then (none : Option Subst) else (some (insert_bottom id__78 ra__75 s__71))) | _ => (match ra__75 with | Tyx.tlist ea__79 => (match rb__76 with | Tyx.tlist eb__80 => (unify ea__79 eb__80 s__71 fp__74) | _ => (none : Option Subst)) | Tyx.ttuple xa__81 => (match rb__76 with | Tyx.ttuple xb__82 => (unify_pair_list xa__81 xb__82 s__71 fp__74) | _ => (none : Option Subst)) | Tyx.tfun aa__83 ra2__84 => (match rb__76 with | Tyx.tfun ab__85 rb2__86 => (match (unify_pair_list aa__83 ab__85 s__71 fp__74) with | some ov__87 => (let s2__88 := ov__87; (unify ra2__84 rb2__86 s2__88 fp__74)) | none => (none : Option Subst)) | _ => (none : Option Subst)) | Tyx.tcon na__90 xa__91 => (match rb__76 with | Tyx.tcon nb__92 xb__93 => (if (decide (na__90 = nb__92)) then (unify_pair_list xa__91 xb__93 s__71 fp__74) else (none : Option Subst)) | _ => (none : Option Subst)) | _ => (none : Option Subst))))))))
 
 end
 
