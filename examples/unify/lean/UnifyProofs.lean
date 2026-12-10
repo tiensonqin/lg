@@ -353,4 +353,75 @@ theorem extends_preserve_list (xs ys : List Tyx) (s s' : Subst)
   | refl => exact h
   | step hstep id ty ih => exact ext_step_list xs ys _ id ty (ih h)
 
+/-- unify only extends the substitution by bottom insertions; the
+    conjunction with the pair-list version is proven simultaneously by
+    induction on fuel — all recursive calls consume the same predecessor
+    fuel, so one induction hypothesis covers every threading path. -/
+theorem unify_extends (f : Fuel) :
+    (∀ a b s s', unify a b s f = some s' → Extends s' s) ∧
+    (∀ xs ys s s', unify_pair_list xs ys s f = some s' → Extends s' s) := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' h
+        simp only [unify] at h
+        nomatch h
+      · intro xs ys s s' h
+        simp only [unify_pair_list] at h
+        nomatch h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' h
+        simp only [unify] at h
+        split at h
+        · injection h with hs
+          subst hs
+          exact Extends.refl s
+        · split at h
+          · split at h
+            · nomatch h
+            · injection h with hs
+              subst hs
+              exact Extends.step (Extends.refl s) _ _
+          · split at h
+            · split at h
+              · nomatch h
+              · injection h with hs
+                subst hs
+                exact Extends.step (Extends.refl s) _ _
+            · split at h
+              · split at h
+                · exact ihu _ _ _ _ h
+                · nomatch h
+              · split at h
+                · exact ihp _ _ _ _ h
+                · nomatch h
+              · split at h
+                · split at h
+                  · rename_i ov hpair
+                    exact extends_trans (ihu _ _ _ _ h) (ihp _ _ _ _ hpair)
+                  · nomatch h
+                · nomatch h
+              · split at h
+                · split at h
+                  · exact ihp _ _ _ _ h
+                  · nomatch h
+                · nomatch h
+              · nomatch h
+      · intro xs ys s s' h
+        simp only [unify_pair_list] at h
+        split at h
+        · split at h
+          · injection h with hs
+            subst hs
+            exact Extends.refl s
+          · nomatch h
+        · split at h
+          · nomatch h
+          · split at h
+            · rename_i ov hhead
+              exact extends_trans (ihp _ _ _ _ h) (ihu _ _ _ _ hhead)
+            · nomatch h
+
 end Unify
