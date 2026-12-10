@@ -220,7 +220,7 @@ let rec split_meta = function
            List.iter
              (fun (k, _) ->
                match k with
-               | Atom (_, Keyword k) when List.mem k [ "sig"; "implicit"; "local"; "owned"; "shared" ] -> ()
+               | Atom (_, Keyword k) when List.mem k [ "sig"; "implicit"; "local"; "owned"; "shared"; "termination"; "decreasing" ] -> ()
                | Atom (kl, Keyword k) -> type_error kl ("unknown meta key :" ^ k)
                | f -> type_error (atom_loc f) "meta keys must be keywords")
              kvs;
@@ -828,6 +828,39 @@ and add_implicit ctx l name key =
     (key, fun () -> mk l key (EGlobal (ctx.modl.ocaml_name, munge name, name)))
     :: ctx.implicits
 
+
+(* scan metadata for ^{:termination ..} / ^{:decreasing ..} — the measure
+   expressions stay raw forms; the Lean emitter translates them against
+   the function's parameter binders *)
+and termination_ann f : form list option * string option =
+  match f with
+  | Meta (_, m, inner) ->
+    let t0, d0 = termination_ann inner in
+    (match m with
+     | Map (_, kvs) ->
+       let find key =
+         List.find_map
+           (fun (k, v) ->
+             match k with
+             | Atom (_, Keyword k2) when k2 = key -> Some v
+             | _ -> None)
+           kvs
+       in
+       let t =
+         match find "termination" with
+         | Some (Vector (_, es)) -> Some (Array.to_list es)
+         | Some e -> Some [ e ]
+         | None -> t0
+       in
+       let d =
+         match find "decreasing" with
+         | Some (Atom (_, Str s)) -> Some s
+         | _ -> d0
+       in
+       (t, d)
+     | _ -> (t0, d0))
+  | _ -> (None, None)
+
 and register_implicit ctx l name imp (top : topdef) =
   match imp with
   | None -> ()
@@ -858,7 +891,7 @@ and infer_def ctx f =
     (match imp with Some (Some t) -> unify texpr.loc texpr.ety t | _ -> ());
     let keep = ann_vars ty_ann @ (match imp with Some (Some t) -> free_tvars t [] | _ -> []) in
     let sch = generalize [] (canon_free keep texpr.ety) in
-    let top = { tname = name; tloc = l; tsch = sch; texpr; tis_fn = false; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tdoc = doc } in
+    let top = { tname = name; tloc = l; tsch = sch; texpr; tis_fn = false; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tdoc = doc; tterm = None; tdecr = None } in
     (* `(def f (fn [x & xs] ...))` keeps the fn's variadic flag so callers
        see the same `&` semantics as `defn` *)
     let variadic = match texpr.desc with EFun fn -> fn.variadic <> None | _ -> false in
@@ -871,12 +904,12 @@ and infer_defn ctx f =
   let l = atom_loc f in
   match f with
   | List (_, _ :: namef :: rest) ->
-    let name, mode_hint, ty_ann, imp =
+    let name, mode_hint, ty_ann, imp, (tterm, tdecr) =
       match namef with
-      | Atom (_, Symbol n) -> (n, None, None, None)
+      | Atom (_, Symbol n) -> (n, None, None, None, (None, None))
       | Meta (_, _, Atom (_, Symbol n)) as mf ->
         let mh, ta, _ = split_meta mf in
-        (n, mh, ta, implicit_ann mf)
+        (n, mh, ta, implicit_ann mf, termination_ann mf)
       | _ -> type_error l "defn requires a name"
     in
     let doc, rest =
@@ -951,7 +984,7 @@ and infer_defn ctx f =
        let keep = ann_vars ty_ann @ (match imp with Some (Some t) -> free_tvars t [] | _ -> []) in
        let sch = generalize [] (canon_free keep sch_ty) in
        let variadic = match fe.desc with EFun fn -> fn.variadic <> None | _ -> false in
-       let top = { tname = name; tloc = l; tsch = sch; texpr = fe; tis_fn = true; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tdoc = doc } in
+       let top = { tname = name; tloc = l; tsch = sch; texpr = fe; tis_fn = true; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tdoc = doc; tterm; tdecr } in
        register_global ctx name sch variadic;
        register_implicit ctx l name imp top;
        top
@@ -984,7 +1017,7 @@ and infer_defn ctx f =
              let fe = infer_fn ctx al (Some an) ps body in
              unify al ph fe.ety;
              { tname = an; tloc = al; tsch = generalize [] (canon_free [] fe.ety); texpr = fe; tdoc = doc;
-               tis_fn = true; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None })
+               tis_fn = true; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tterm = None; tdecr = None })
            infos
        in
        List.iter (fun t -> register_global ctx t.tname t.tsch false) tops;
@@ -994,7 +1027,7 @@ and infer_defn ctx f =
        Hashtbl.replace ctx.multi_arity (ctx.modl.mname ^ "/" ^ name) ();
        let first = List.hd tops in
        let alias_e = mk l first.texpr.ety (EGlobal (ctx.modl.ocaml_name, munge first.tname, first.tname)) in
-       let alias = { tname = name; tloc = l; tsch = first.tsch; texpr = alias_e; tis_fn = false; tmode = Shared; timplicit = None; tdoc = doc } in
+       let alias = { tname = name; tloc = l; tsch = first.tsch; texpr = alias_e; tis_fn = false; tmode = Shared; timplicit = None; tdoc = doc; tterm = None; tdecr = None } in
        register_global ctx name alias.tsch false;
        ctx.modl.tops <- ctx.modl.tops @ (List.map (fun t -> TDef t) tops);
        alias
