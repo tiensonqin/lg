@@ -50,6 +50,18 @@
     (scons sid sty stail)
       (if (= sid id) (Some sty) (subst-lookup id stail))))
 
+;; bindings are inserted at the BOTTOM, not the head: resolution scans
+;; downward, so a binding at position k may only reference variables
+;; bound deeper — with bottom insertion every later binding lands below
+;; all existing ones, maintaining the triangular invariant that makes
+;; scan-resolution the correct full application. (Head insertion breaks
+;; it: [x ↦ y] then [y ↦ int] at the head leaves x scanning to tvar y
+;; instead of int.)
+(defn insert-bottom [x ty s]
+  (match s
+    snil (scons x ty snil)
+    (scons sid sty stail) (scons sid sty (insert-bottom x ty stail))))
+
 ;; ---------- resolve: full substitution application (total) ----------
 
 ;; scan-style resolution: variable lookup scans the substitution, and the
@@ -151,13 +163,13 @@
               (tvar id)
                 (if (occurs-in id rb)
                   None
-                  (Some (scons id rb s)))
+                  (Some (insert-bottom id rb s)))
               _
                 (match rb
                   (tvar id)
                     (if (occurs-in id ra)
                       None
-                      (Some (scons id ra s)))
+                      (Some (insert-bottom id ra s)))
                   _
                     (match ra
                       (tlist ea)

@@ -52,7 +52,9 @@
     (Some s1)
       (match (u/unify t-var-1 u/tint s1 f10)
         (Some s2)
-          (if (u/ty-eq (u/resolve t-var-2 s2) u/tint) "pass" "fail: chain should reach int")
+          (if (u/ty-eq (u/resolve t-var-2 s2) u/tint)
+            (if (u/ty-eq (u/resolve t-var-1 s2) u/tint) "pass" "fail: x should chain through y to int")
+            "fail: chain should reach int")
         None "fail: second unify")
     None "fail: var-var should unify"))
 

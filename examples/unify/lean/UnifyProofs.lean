@@ -120,4 +120,14 @@ theorem resolve_insert (x : Int) (ty : Tyx) (t : Tyx) (s : Subst) :
     | tfun args ret => exact absurd rfl (hfun args ret)
     | tcon n xs => exact absurd rfl (hcon n xs)
 
+/-- the fast path is sound: ty_eq never equates distinct types.
+    Composite types never take the fast path. -/
+theorem ty_eq_sound (a b : Tyx) : ty_eq a b = true → a = b := by
+  intro h
+  cases a <;> cases b <;> simp only [ty_eq] at h <;> first
+    | rfl
+    | contradiction
+    | (simp at h; subst h; rfl)
+    | simp_all
+
 end Unify
