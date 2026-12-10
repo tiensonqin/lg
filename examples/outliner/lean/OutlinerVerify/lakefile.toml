@@ -1,0 +1,10 @@
+name = "outliner-verify"
+defaultTargets = ["OutlinerVerify"]
+
+[[lean_lib]]
+name = "OutlinerVerify"
+
+[[require]]
+name = "batteries"
+git = "https://github.com/leanprover-community/batteries"
+rev = "main"
