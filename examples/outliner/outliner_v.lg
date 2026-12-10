@@ -1,0 +1,286 @@
+;; outliner_v.lg — verification-oriented outliner core.
+;;
+;; Same semantics as outliner.lg but written in the verification subset:
+;; rose trees as recursive defvariants, lists as canonical list encodings
+;; (which the Lean backend maps to builtin lists), all recursion structural
+;; through match. Dual-compiles to OCaml (production) and Lean 4 (proofs).
+
+(ns outliner-v)
+
+(defvariant nodelist
+  (nnil)
+  (ncons [head node] [tail nodelist]))
+
+(defvariant node
+  (mk-node [uuid string] [content string] [children nodelist]))
+
+(defvariant doc
+  (mk-doc [roots nodelist]))
+
+;; string lists for the uuid multisets used by the invariant spec
+(defvariant stringlist
+  (snil)
+  (scons [shead string] [stail stringlist]))
+
+;; ---------- small list utilities ----------
+
+;; append one element at the end of a nodelist
+(defn nl-append [xs x]
+  (match xs
+    nnil (ncons x nnil)
+    (ncons h t) (ncons h (nl-append t x))))
+
+(defn sl-append [xs ys]
+  (match xs
+    snil ys
+    (scons h t) (scons h (sl-append t ys))))
+
+;; ---------- accessors ----------
+
+(defn node-uuid [n]
+  (match n (mk-node u _c _cs) u))
+
+;; ---------- uuid multisets (spec) ----------
+
+(declare ^(fn [nodelist] stringlist) uuidsl)
+
+(defn node-uuids [n]
+  (match n
+    (mk-node u _c cs) (scons u (uuidsl cs))))
+
+(defn uuidsl [ns]
+  (match ns
+    nnil snil
+    (ncons h t) (sl-append (node-uuids h) (uuidsl t))))
+
+(defn doc-uuids [d]
+  (match d (mk-doc rs) (uuidsl rs)))
+
+;; ---------- sibling-list primitives ----------
+
+(defn has-uuid [u ns]
+  (match ns
+    nnil false
+    (ncons h t)
+      (if (= (node-uuid h) u) true (has-uuid u t))))
+
+(defn remove-uuid [u ns]
+  (match ns
+    nnil nnil
+    (ncons h t)
+      (if (= (node-uuid h) u) t (ncons h (remove-uuid u t)))))
+
+(defn insert-after-uuid [a xnode ns]
+  (match ns
+    nnil (ncons xnode nnil)
+    (ncons h t)
+      (if (= (node-uuid h) a)
+        (ncons h (ncons xnode t))
+        (ncons h (insert-after-uuid a xnode t)))))
+
+;; swap u with its predecessor (up = true) or successor; no-op at edges
+(defn swap-uuid [u up ns]
+  (match ns
+    nnil nnil
+    (ncons n1 t1)
+      (match t1
+        nnil ns
+        (ncons n2 rest)
+          (if (or (and (= up false) (= (node-uuid n1) u))
+                  (and (= up true) (= (node-uuid n2) u)))
+            (ncons n2 (ncons n1 rest))
+            (ncons n1 (swap-uuid u up t1))))))
+
+;; indent: make u the last child of its previous sibling
+(defn indent-edit [u ns]
+  (match ns
+    nnil nnil
+    (ncons prev t1)
+      (match t1
+        nnil ns
+        (ncons n rest)
+          (if (= (node-uuid n) u)
+            (match prev
+              (mk-node pu pc pcs)
+                (ncons (mk-node pu pc (nl-append pcs n)) rest))
+            (ncons prev (indent-edit u t1))))))
+
+;; find the node with uuid u in this list (direct elements only)
+(defn find-node [u ns]
+  (match ns
+    nnil None
+    (ncons h t)
+      (if (= (node-uuid h) u) (Some h) (find-node u t))))
+
+;; outdent: the first node in this list that has u among its children
+;; loses u; the u-node is reinserted right after it
+(defn outdent-edit [u ns]
+  (match ns
+    nnil nnil
+    (ncons n rest)
+      (match n
+        (mk-node pu pc pcs)
+          (if (has-uuid u pcs)
+            (match (find-node u pcs)
+              (Some unode)
+                (ncons (mk-node pu pc (remove-uuid u pcs))
+                       (ncons unode rest))
+              None
+                (ncons n rest))
+            (ncons n (outdent-edit u rest))))))
+
+;; true when some direct element of the list has u among its children
+(defn has-parent-of [u ns]
+  (match ns
+    nnil false
+    (ncons h t)
+      (match h
+        (mk-node _pu _pc pcs)
+          (if (has-uuid u pcs) true (has-parent-of u t)))))
+
+;; ---------- the universal recursion combinators ----------
+
+(declare ^(fn [(fn [nodelist] bool) (fn [nodelist] nodelist) node] node) deep-map-node)
+
+;; apply f to the outermost sibling list where pred holds; recurse deeper
+(defn deep-map-list [pred f ns]
+  (match ns
+    nnil nnil
+    (ncons h t)
+      (if (pred ns)
+        (f ns)
+        (ncons (deep-map-node pred f h) (deep-map-list pred f t)))))
+
+(defn deep-map-node [pred f n]
+  (match n
+    (mk-node u c cs) (mk-node u c (deep-map-list pred f cs))))
+
+(declare ^(fn [string (fn [nodelist] nodelist) node] node) map-children-of)
+
+;; apply f to the children of the node with uuid target, wherever it is
+(defn map-children-of-l [target f ns]
+  (match ns
+    nnil nnil
+    (ncons h t) (ncons (map-children-of target f h) (map-children-of-l target f t))))
+
+(defn map-children-of [target f n]
+  (match n
+    (mk-node u c cs)
+      (if (= u target)
+        (mk-node u c (f cs))
+        (mk-node u c (map-children-of-l target f cs)))))
+
+;; partial application helpers: deepMap and mapChildrenOf take function
+;; values, so the operations below pass closures capturing u/content.
+
+;; ---------- operations on documents ----------
+
+(def root-uuid "@root")
+
+(defn insert-edit [after xnode cs]
+  (match after
+    None (ncons xnode cs)
+    (Some a)
+      (if (has-uuid a cs)
+        (insert-after-uuid a xnode cs)
+        (nl-append cs xnode))))
+
+;; insert: fresh block under parent, positioned after sibling `after`
+(defn doc-insert [d parent after uuid content]
+  (let [xnode (mk-node uuid content nnil)]
+    (match d
+      (mk-doc rs)
+        (if (= parent root-uuid)
+          (mk-doc (insert-edit after xnode rs))
+          (mk-doc (map-children-of-l parent (fn [cs] (insert-edit after xnode cs)) rs))))))
+
+;; delete: remove the subtree rooted at uuid u
+(defn doc-delete [d u]
+  (match d
+    (mk-doc rs)
+      (mk-doc (deep-map-list (fn [ns] (has-uuid u ns)) (fn [ns] (remove-uuid u ns)) rs))))
+
+;; move: swap u with its previous/next sibling
+(defn doc-move [d u up]
+  (match d
+    (mk-doc rs)
+      (mk-doc (deep-map-list (fn [ns] (has-uuid u ns)) (fn [ns] (swap-uuid u up ns)) rs))))
+
+;; indent: make u the last child of its previous sibling
+(defn doc-indent [d u]
+  (match d
+    (mk-doc rs)
+      (mk-doc (deep-map-list (fn [ns] (has-uuid u ns)) (fn [ns] (indent-edit u ns)) rs))))
+
+;; outdent: move u to become the sibling right after its parent
+(defn doc-outdent [d u]
+  (match d
+    (mk-doc rs)
+      (mk-doc (deep-map-list (fn [ns] (has-parent-of u ns)) (fn [ns] (outdent-edit u ns)) rs))))
+
+;; save: replace the content of uuid u
+(defn save-edit [u content ns]
+  (match ns
+    nnil nnil
+    (ncons h t)
+      (match h
+        (mk-node nu nc cs)
+          (if (= nu u)
+            (ncons (mk-node nu content cs) t)
+            (ncons (mk-node nu nc cs) (save-edit u content t))))))
+
+(defn doc-save [d u content]
+  (match d
+    (mk-doc rs)
+      (mk-doc (deep-map-list (fn [ns] (has-uuid u ns)) (fn [ns] (save-edit u content ns)) rs))))
+
+;; ---------- the state machine ----------
+
+(defvariant op
+  (op-insert [parent string] [after (option string)] [uuid string] [content string])
+  (op-delete [u string])
+  (op-move [u string] [up bool])
+  (op-indent [u string])
+  (op-outdent [u string])
+  (op-save [u string] [content string]))
+
+(defn doc-step [d o]
+  (match o
+    (op-insert parent after uuid content) (doc-insert d parent after uuid content)
+    (op-delete u) (doc-delete d u)
+    (op-move u up) (doc-move d u up)
+    (op-indent u) (doc-indent d u)
+    (op-outdent u) (doc-outdent d u)
+    (op-save u content) (doc-save d u content)))
+
+;; operation traces
+(defvariant oplist
+  (onil)
+  (ocons [ohead op] [otail oplist]))
+
+(defn doc-run [d ops]
+  (match ops
+    onil d
+    (ocons h t) (doc-run (doc-step d h) t)))
+
+(def empty-doc (mk-doc nnil))
+
+;; ---------- lookup ----------
+
+(declare ^(fn [string nodelist] (option string)) lookup-list)
+
+(defn node-lookup [u n]
+  (match n
+    (mk-node u2 c cs)
+      (if (= u2 u) (Some c) (lookup-list u cs))))
+
+(defn lookup-list [u ns]
+  (match ns
+    nnil None
+    (ncons h t)
+      (match (node-lookup u h)
+        (Some c) (Some c)
+        None (lookup-list u t))))
+
+(defn doc-lookup [u d]
+  (match d (mk-doc rs) (lookup-list u rs)))

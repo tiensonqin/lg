@@ -1,0 +1,257 @@
+;; outliner.lg — a simplified, verification-oriented outliner core.
+;;
+;; Design rules (the portability protocol for future proof backends):
+;;   * every operation is a pure function tree -> tree — no IO, no atoms,
+;;     no randomness; fresh uuids are caller-supplied operation parameters
+;;   * state is stored attribute-per-map (the relational model): one map
+;;     per attribute, exactly how Veil/Lean relations are declared
+;;   * children are ordered vectors of uuids; the parent is never stored,
+;;     so there is no dual parent/child consistency invariant to maintain
+;;   * "@root" is the uuid of the invisible document root: top-level order
+;;     lives in its child vector like any other block's
+;;
+;; Representation:
+;;   children : (map string (vec string))  uuid -> ordered child uuids
+;;   content  : (map string string)        uuid -> block text
+
+(ns outliner (:require [lg.str :as str]))
+
+(defvariant tree
+  (mk-tree [children (map string (vec string))] [content (map string string)]))
+
+(def root-uuid "@root")
+
+(defn empty-tree []
+  (mk-tree {root-uuid []} {}))
+
+;; ---------- small vec helpers ----------
+
+(defn vec-index-of
+  "Index of x in v, or -1."
+  [v x]
+  (reduce (fn [acc j]
+            (if (and (< acc 0) (= (nth v j) x)) j acc))
+          -1
+          (range 0 (count v))))
+
+(defn vec-insert-at
+  "v with x inserted before index i (0 <= i <= count)."
+  [v i x]
+  (let [n (count v)]
+    (into []
+      (mapv (fn [j]
+              (if (< j i)
+                (nth v j)
+                (if (= j i) x (nth v (- j 1)))))
+            (range 0 (+ n 1))))))
+
+(defn vec-remove-at [v i]
+  (let [n (count v)]
+    (into []
+      (keep (fn [j] (if (= j i) None (Some (nth v j))))
+            (range 0 n)))))
+
+(defn vec-swap
+  "v with the elements at i and i+1 exchanged (no-op when out of range)."
+  [v i]
+  (if (or (< i 0) (>= i (- (count v) 1)))
+    v
+    (let [a (nth v i)
+          b (nth v (+ i 1))]
+      (into []
+        (mapv (fn [j]
+                (if (= j i) b (if (= j (+ i 1)) a (nth v j))))
+              (range 0 (count v)))))))
+
+;; ---------- lookups ----------
+
+(defn children-of
+  "Ordered child uuids of uuid ([] when unknown)."
+  [t uuid]
+  (match t
+    (mk-tree ch _ct)
+      (get ch uuid [])))
+
+(defn has-block? [t uuid]
+  (match t
+    (mk-tree _ch ct) (contains? ct uuid)))
+
+(defn parent-of
+  "The uuid whose child vector contains uuid, or None. Linear scan —
+   the simplified core trades lookup cost for a single source of truth."
+  [t uuid]
+  (match t
+    (mk-tree ch _ct)
+      (reduce (fn [acc e]
+                (if (and (none? acc)
+                         (>= (vec-index-of (nth e 1) uuid) 0))
+                  (Some (nth e 0))
+                  acc))
+              None
+              (into [] ch))))
+
+;; ---------- operations ----------
+
+(defn insert-block
+  "Insert a fresh block (uuid, content) under parent. after = (Some sibling)
+   inserts right after it; after = None inserts as the first child."
+  [t parent after uuid content]
+  (match t
+    (mk-tree ch ct)
+      (if (contains? ct uuid)
+        t
+        (let [siblings (get ch parent [])
+              idx (match after
+                    None 0
+                    (Some s) (let [i (vec-index-of siblings s)]
+                               (if (< i 0) (count siblings) (+ i 1))))]
+          (mk-tree
+            (-> ch
+                (assoc parent (vec-insert-at siblings idx uuid))
+                (assoc uuid []))
+            (assoc ct uuid content))))))
+
+(defn subtree-uuids
+  "uuid and every descendant, depth-first."
+  [t uuid]
+  (match t
+    (mk-tree ch _ct)
+      (let [go (fn go [u]
+                 (let [kids (get ch u [])]
+                   (concat [u] (mapcat go kids))))]
+        (go uuid))))
+
+(defn delete-block
+  "Remove uuid and its whole subtree. Deleting the root is a no-op."
+  [t uuid]
+  (match t
+    (mk-tree ch ct)
+      (if (or (= uuid root-uuid) (not (contains? ct uuid)))
+        t
+        (let [doomed (set (subtree-uuids t uuid))
+              parent (parent-of t uuid)
+              ch1 (match parent
+                    None ch
+                    (Some p) (assoc ch p
+                               (vec-remove-at (req! ch p) (vec-index-of (req! ch p) uuid))))
+              ch2 (into {}
+                    (keep (fn [e] (if (contains? doomed (nth e 0)) None (Some e)))
+                          (into [] ch1)))
+              ct2 (into {}
+                    (keep (fn [e] (if (contains? doomed (nth e 0)) None (Some e)))
+                          (into [] ct)))]
+          (mk-tree ch2 ct2)))))
+
+(defn move-block
+  "Swap uuid with its previous (up? true) or next sibling."
+  [t uuid up?]
+  (match t
+    (mk-tree ch ct)
+      (match (parent-of t uuid)
+        None t
+        (Some p) (let [siblings (req! ch p)
+                       i (vec-index-of siblings uuid)
+                       j (if up? (- i 1) i)]
+                   (if (or (< i 0)
+                           (if up? (< j 0) (>= j (- (count siblings) 1))))
+                     t
+                     (mk-tree (assoc ch p (vec-swap siblings j)) ct))))))
+
+(defn move-up [t uuid] (move-block t uuid true))
+(defn move-down [t uuid] (move-block t uuid false))
+
+(defn indent
+  "Make uuid the last child of its previous sibling. No-op when uuid is
+   the first child or unknown."
+  [t uuid]
+  (match t
+    (mk-tree ch ct)
+      (match (parent-of t uuid)
+        None t
+        (Some p) (let [siblings (req! ch p)
+                       i (vec-index-of siblings uuid)]
+                   (if (<= i 0)
+                     t
+                     (let [new-parent (nth siblings (- i 1))
+                           np-kids (get ch new-parent [])]
+                       (mk-tree
+                         (-> ch
+                             (assoc p (vec-remove-at siblings i))
+                             (assoc new-parent (conj np-kids uuid)))
+                         ct)))))))
+
+(defn outdent
+  "Move uuid to become the sibling right after its parent. No-op at the
+   top level or when unknown."
+  [t uuid]
+  (match t
+    (mk-tree ch ct)
+      (match (parent-of t uuid)
+        None t
+        (Some p) (if (= p root-uuid)
+                   t
+                   (match (parent-of t p)
+                     None t
+                     (Some gp) (let [siblings (req! ch p)
+                                     i (vec-index-of siblings uuid)
+                                     gp-kids (req! ch gp)
+                                     pi (vec-index-of gp-kids p)]
+                                 (if (or (< i 0) (< pi 0))
+                                   t
+                                   (mk-tree
+                                     (-> ch
+                                         (assoc p (vec-remove-at siblings i))
+                                         (assoc gp (vec-insert-at gp-kids (+ pi 1) uuid)))
+                                     ct))))))))
+
+(defn save-block
+  "Replace the content of an existing block."
+  [t uuid content]
+  (match t
+    (mk-tree ch ct)
+      (if (contains? ct uuid)
+        (mk-tree ch (assoc ct uuid content))
+        t)))
+
+;; ---------- invariant checkers ----------
+;; Executable boolean versions of the safety properties the verification
+;; backend will prove preserved by every operation.
+
+(defn valid-tree?
+  "Structural invariants:
+   1. every content key is reachable from @root exactly once
+      (single parent, no cycles, no orphans)
+   2. every child reference points at an existing block
+   3. no uuid appears twice within or across child vectors
+   4. @root is never a child"
+  [t]
+  (match t
+    (mk-tree _ch ct)
+      (let [reachable (subtree-uuids t root-uuid)
+            non-root (filterv (fn [u] (not= u root-uuid)) reachable)
+            distinct-uuids (distinct non-root)]
+        (and
+          ;; 1+3: no duplicates, and the content keys are exactly the
+          ;; reachable set (no orphans, no missing blocks)
+          (= (count non-root) (count distinct-uuids))
+          (= (set (keys ct)) (set non-root))
+          ;; 2: child refs exist in content
+          (every? (fn [u] (contains? ct u)) non-root)))))
+
+;; ---------- rendering (debug / tests) ----------
+
+(defn render
+  "Indented plain-text rendering, one line per block."
+  [t]
+  (match t
+    (mk-tree ch ct)
+      (let [go (fn go [u depth]
+                 (let [kids (get ch u [])
+                       line (str (str/join "" (repeat depth "  "))
+                                 "- "
+                                 (get ct u u))]
+                   (concat [line] (mapcat (fn [k] (go k (+ depth 1))) kids))))]
+        (str/join ""
+          (map (fn [s] (str s "\n"))
+               (mapcat (fn [k] (go k 0))
+                       (get ch root-uuid [])))))))

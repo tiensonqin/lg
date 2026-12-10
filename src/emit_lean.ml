@@ -1,0 +1,568 @@
+(* emit_lean.ml — Lean 4 backend for lg's verification-oriented subset.
+
+   Scope: closed monomorphic defvariants (recursive included), pure
+   recursive functions, algebraic expressions, if/let/match, options, and
+   lists (lg vecs lower to Lean lists). Deliberately unsupported: maps,
+   sets, atoms, keywords, symbols, IO, exceptions, dyn/any, ffi, ocaml.*
+   interop — none of those have a place in proof-grade code.
+
+   The emitter reuses infer.ml's typed AST and emit.ml's SCC grouping so
+   mutually recursive def clusters become Lean `mutual .. end` blocks in
+   topological order. *)
+
+open Ast
+open Typ
+
+exception Unsupported of string
+
+let unsupported what = raise (Unsupported what)
+
+let buf_add = Buffer.add_string
+
+(* lg identifier munging, same character rules as the OCaml backend but
+   without OCaml's leading-lowercase constraint (Lean accepts either) *)
+let lmunge name =
+  let b = Buffer.create (String.length name) in
+  String.iter
+    (fun c ->
+      match c with
+      | '-' -> Buffer.add_string b "_"
+      | '?' -> Buffer.add_string b "_p"
+      | '!' -> Buffer.add_string b "_bang"
+      | '*' -> Buffer.add_string b "_x"
+      | '+' -> Buffer.add_string b "_plus"
+      | '<' -> Buffer.add_string b "_lt"
+      | '>' -> Buffer.add_string b "_gt"
+      | '=' -> Buffer.add_string b "_eq"
+      | '/' -> Buffer.add_string b "_ns_"
+      | '.' -> Buffer.add_string b "_dot_"
+      | c -> Buffer.add_char b c)
+    name;
+  Buffer.contents b
+
+let binder_name bd = lmunge bd.bname ^ "__" ^ string_of_int bd.bid
+
+let lean_keywords =
+  [ "def"; "theorem"; "inductive"; "where"; "match"; "with"; "if"; "then";
+    "else"; "let"; "in"; "fun"; "do"; "end"; "mutual"; "namespace"; "open";
+    "import"; "structure"; "class"; "instance"; "type"; "Prop"; "Type"; "sorry";
+    "axiom"; "example"; "have"; "show"; "by"; "rfl"; "infix"; "infixl";
+    "infixr"; "notation"; "macro"; "syntax"; "elab"; "variable"; "universe";
+    "prelude"; "set_option" ]
+
+let safe n = if List.mem n lean_keywords then n ^ "_" else n
+
+(* munged ctor name -> owning inductive type name, populated in a first
+   pass over the modules before emission *)
+let ctor_owner : (string, string) Hashtbl.t = Hashtbl.create 32
+
+(* canonical list encodings: a variant with exactly one nullary ctor and
+   one binary ctor whose tail field is the type itself maps to Lean's
+   builtin List — preserving structural recursion and the List lemma
+   library. type name -> (elem ty, nil ctor, cons ctor) *)
+let listlike : (string, ty * string * string) Hashtbl.t = Hashtbl.create 8
+
+let detect_listlike n cs =
+  let unary_nullary, binary =
+    List.fold_left
+      (fun (ns, bs) (c, flds) ->
+        match flds with
+        | [] -> (c :: ns, bs)
+        | [ _; _ ] -> (ns, (c, flds) :: bs)
+        | _ -> (ns, bs))
+      ([], []) cs
+  in
+  match unary_nullary, binary with
+  | [ nilc ], [ (consc, [ (_, hdty); (_, tlty) ]) ] ->
+    (match repr tlty with
+     | TCon (tn, []) when tn = n ->
+       Hashtbl.replace listlike n (hdty, lmunge nilc, lmunge consc)
+     | _ -> ())
+  | _ -> ()
+
+let is_listlike n = Hashtbl.mem listlike n
+
+(* munged ctor -> (elem ty, is_cons) when the ctor is a listlike nil/cons *)
+let listlike_ctor c =
+  Hashtbl.fold
+    (fun _tn (elem, nilc, consc) acc ->
+      match acc with
+      | Some _ -> acc
+      | None ->
+        if c = nilc then Some (elem, false)
+        else if c = consc then Some (elem, true)
+        else None)
+    listlike None
+
+let is_listlike_cons c = match listlike_ctor c with Some (_, true) -> true | _ -> false
+let is_listlike_nil c = match listlike_ctor c with Some (_, false) -> true | _ -> false
+
+(* ---------- types ---------- *)
+
+let rec lean_ty t =
+  match repr t with
+  | TInt -> "Int"
+  | TFloat -> "Float"
+  | TBool -> "Bool"
+  | TChar -> "Char"
+  | TString -> "String"
+  | TUnit -> "Unit"
+  | TList x | TVec x | TSeq x -> "(List " ^ lean_ty x ^ ")"
+  | TOption x -> "(Option " ^ lean_ty x ^ ")"
+  | TTuple ts -> "(" ^ String.concat " × " (List.map lean_ty ts) ^ ")"
+  | TFun (args, r) ->
+    "(" ^ String.concat " → " (List.map lean_ty args @ [ lean_ty r ]) ^ ")"
+  | TCon (n, []) ->
+    (match Hashtbl.find_opt listlike n with
+     | Some (elem, _, _) -> "(List " ^ lean_ty elem ^ ")"
+     | None -> String.capitalize_ascii (lmunge n))
+  | TCon (n, args) ->
+    "(" ^ String.capitalize_ascii (lmunge n) ^ " "
+    ^ String.concat " " (List.map lean_ty args) ^ ")"
+  | TVar v when v.rigid -> "α" ^ string_of_int v.id
+  | TVar _ -> unsupported "unresolved type variable (monomorphize or annotate)"
+  | TMap _ -> unsupported "map type — use attribute-per-relation style or lists"
+  | TSet _ -> unsupported "set type"
+  | TAtom _ -> unsupported "atom type — verification subset is pure"
+  | TKeyword -> unsupported "keyword type"
+  | TSymbol -> unsupported "symbol type"
+  | TImplicit _ -> unsupported "implicit params"
+  | TAny -> unsupported "dyn/any — verification subset is statically typed"
+
+(* atomic types need no parens in application position *)
+let lean_ty_atom t =
+  let s = lean_ty t in
+  if String.length s > 0 && s.[0] = '(' then s else s
+
+(* ---------- expressions ---------- *)
+
+let lean_str s =
+  let b = Buffer.create (String.length s + 2) in
+  Buffer.add_char b '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string b "\\\""
+      | '\\' -> Buffer.add_string b "\\\\"
+      | '\n' -> Buffer.add_string b "\\n"
+      | '\t' -> Buffer.add_string b "\\t"
+      | '\r' -> Buffer.add_string b "\\r"
+      | c -> Buffer.add_char b c)
+    s;
+  Buffer.add_char b '"';
+  Buffer.contents b
+
+(* a call whose head resolves to one of these builtins is special-cased;
+   anything else in the verification subset is a plain application *)
+let arith = [ "+"; "-"; "*"; "/" ]
+let cmp = [ "<"; ">"; "<="; ">=" ]
+
+let cur_mod = ref ""
+
+
+
+let lookup_ctor n =
+  match Hashtbl.find_opt ctor_owner n with
+  | Some t -> Some (t ^ "." ^ n)
+  | None -> None
+
+(* fself binder id -> Lean def name, set while emitting a top-level def body:
+   self-calls inside a defn lower to ELocal of the fn's self binder *)
+let self_binders : (int, string) Hashtbl.t = Hashtbl.create 8
+
+let rec emit_expr (b : Buffer.t) (e : expr) : unit =
+  match e.desc with
+  | EInt i -> buf_add b (if i < 0 then "(" ^ string_of_int i ^ ")" else string_of_int i)
+  | EFloat x -> buf_add b (Printf.sprintf "%g" x)
+  | EBool x -> buf_add b (string_of_bool x)
+  | EChar c -> buf_add b (Printf.sprintf "'%c'" c)
+  | EStr s -> buf_add b (lean_str s)
+  | ENil -> buf_add b "()"
+  | EKeyword _ -> unsupported "keyword literal"
+  | ESymbol _ -> unsupported "symbol literal"
+  | ELocal bd ->
+    (match Hashtbl.find_opt self_binders bd.bid with
+     | Some n -> buf_add b n
+     | None -> buf_add b (safe (binder_name bd)))
+  | EGlobal (m, n, lgn) ->
+    (match listlike_ctor (lmunge lgn) with
+     | Some (elem, false) -> buf_add b ("(([] : List " ^ lean_ty elem ^ "))")
+     | Some (_, true) ->
+       (* bare cons ctor as a value: rarely used; expand to a lambda *)
+       buf_add b "(fun a b => a :: b)"
+     | None ->
+     (match lookup_ctor (if m = !cur_mod then lmunge lgn else m ^ "." ^ lmunge n) with
+     | Some c -> buf_add b c
+     | None ->
+       (match lookup_ctor (lmunge lgn) with
+        | Some c -> buf_add b c
+        | None ->
+          if m = !cur_mod then buf_add b (safe (lmunge lgn))
+          else buf_add b (safe (m ^ "." ^ lmunge n)))))
+  | EBuiltin name -> buf_add b (emit_builtin_value name)
+  | EFun fn -> emit_fn b fn
+  | ECall (c, args) -> emit_call b c args
+  | EIf (c', t', f') ->
+    buf_add b "(if ";
+    emit_expr b c';
+    buf_add b " then ";
+    emit_expr b t';
+    buf_add b " else ";
+    emit_expr b f';
+    buf_add b ")"
+  | EDo xs -> emit_do b xs
+  | ELet (bs, body) -> emit_let b bs body
+  | ETuple xs ->
+    buf_add b "(";
+    List.iteri (fun i x -> (if i > 0 then buf_add b ", "); emit_expr b x) xs;
+    buf_add b ")"
+  | EVecLit xs -> emit_veclit b e xs
+  | EListLit xs -> emit_veclit b e xs
+  | EMapLit _ -> unsupported "map literal"
+  | ESetLit _ -> unsupported "set literal"
+  | EMatchOpt _ -> emit_matchopt_chain b e
+  | EOpt (Some x) -> buf_add b "(some "; emit_expr b x; buf_add b ")"
+  | EOpt None ->
+    (match repr e.ety with
+     | TOption x -> buf_add b ("(none : Option " ^ lean_ty x ^ ")")
+     | _ -> buf_add b "none")
+  | EVariant _ -> emit_variant_match b e
+  | EUnbox _ | EUnboxOpt _ | EBox _ | EDynVec _ | EDynMap _ ->
+    unsupported "dyn boundary — verification subset is statically typed"
+  | ETry _ -> unsupported "try/catch"
+  | EOCamlCall _ | EOcamlGet _ -> unsupported "OCaml interop"
+
+and uncapitalize s =
+  if String.length s > 0 && s.[0] >= 'A' && s.[0] <= 'Z' then (
+    let bs = Bytes.of_string s in
+    Bytes.set bs 0 (Char.lowercase_ascii s.[0]);
+    Bytes.to_string bs)
+  else s
+
+and emit_builtin_value = function
+  | "not" -> "not"
+  | name -> unsupported ("builtin as a value: " ^ name)
+
+and emit_fn b fn =
+  (match fn.fself with
+   | Some _ -> unsupported "recursive local fn — use a top-level defn"
+   | None -> ());
+  buf_add b "(fun ";
+  List.iter (fun p -> buf_add b (safe (binder_name p) ^ " ")) fn.params;
+  buf_add b "=> ";
+  emit_expr b fn.body;
+  buf_add b ")"
+
+and emit_do b xs =
+  match List.rev xs with
+  | [] -> buf_add b "()"
+  | last :: rest ->
+    buf_add b "(let _unit := ()";
+    ignore last;
+    (* fold: let _ := x1 in let _ := x2 in .. last *)
+    let rec go = function
+      | [] -> ()
+      | x :: tl ->
+        buf_add b "; let _ := (";
+        emit_expr b x;
+        buf_add b ")";
+        go tl
+    in
+    go (List.rev rest);
+    buf_add b "; ";
+    emit_expr b last;
+    buf_add b ")"
+
+and emit_let b bs body =
+  buf_add b "(";
+  List.iter
+    (fun (bd, x) ->
+      buf_add b "let ";
+      buf_add b (safe (binder_name bd));
+      buf_add b " := ";
+      emit_expr b x;
+      buf_add b "; ")
+    bs;
+  emit_expr b body;
+  buf_add b ")"
+
+and emit_veclit b e xs =
+  (match xs with
+   | [] ->
+     (match repr e.ety with
+      | TVec x | TList x | TSeq x ->
+        buf_add b ("((List.nil) : List " ^ lean_ty x ^ ")")
+      | _ -> buf_add b "[]")
+   | _ ->
+     buf_add b "[";
+     List.iteri (fun i x -> (if i > 0 then buf_add b ", "); emit_expr b x) xs;
+     buf_add b "]")
+
+(* fold a variadic arithmetic operator into left-assoc binary chain *)
+and chain op args emit_one =
+  match args with
+  | [] -> "()"
+  | [ x ] -> emit_one x
+  | x :: rest ->
+    List.fold_left (fun acc a -> "(" ^ acc ^ " " ^ op ^ " " ^ emit_one a ^ ")") (emit_one x) rest
+
+and emit_call b c args =
+  let arg_str a =
+    let bb = Buffer.create 64 in
+    emit_expr bb a;
+    (* atomicity: literals and names need no parens, everything else does *)
+    let atomic =
+      match a.desc with
+      | EInt _ | EBool _ | EStr _ | EChar _ | ELocal _ | EGlobal _ | EFloat _ -> true
+      | _ -> false
+    in
+    let s = Buffer.contents bb in
+    if atomic then s
+    else if String.length s > 0 && s.[0] = '(' then s
+    else "(" ^ s ^ ")"
+  in
+  match c.desc with
+  | EBuiltin name ->
+    (match name, args with
+     | op, _ when List.mem op arith ->
+       if op = "-" && List.length args = 1 then buf_add b ("(-" ^ arg_str (List.hd args) ^ ")")
+       else buf_add b (chain op args arg_str)
+     | "mod", [ x; y ] -> buf_add b ("(" ^ arg_str x ^ " % " ^ arg_str y ^ ")")
+     | op, [ x; y ] when List.mem op cmp ->
+       buf_add b ("(decide (" ^ arg_str x ^ " " ^ op ^ " " ^ arg_str y ^ "))")
+     | "=", [ x; y ] -> buf_add b ("(" ^ arg_str x ^ " == " ^ arg_str y ^ ")")
+     | "not=", [ x; y ] -> buf_add b ("(" ^ arg_str x ^ " != " ^ arg_str y ^ ")")
+     | "and", _ -> buf_add b (chain "&&" args arg_str)
+     | "or", _ -> buf_add b (chain "||" args arg_str)
+     | "not", [ x ] -> buf_add b ("(!" ^ arg_str x ^ ")")
+     | "empty?", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").isEmpty")
+     | "count", [ x ] -> buf_add b ("((" ^ arg_str x ^ ").length : Int)")
+     | "first", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").head?")
+     | "rest", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").tail")
+     | "cons", [ x; xs ] -> buf_add b ("(" ^ arg_str x ^ " :: " ^ arg_str xs ^ ")")
+     | "conj", [ xs; x ] -> buf_add b ("(" ^ arg_str xs ^ " ++ [" ^ arg_str x ^ "])")
+     | "str", _ -> buf_add b (chain "++" args arg_str)
+     | "inc", [ x ] -> buf_add b ("(" ^ arg_str x ^ " + 1)")
+     | "dec", [ x ] -> buf_add b ("(" ^ arg_str x ^ " - 1)")
+     | _ -> unsupported ("builtin call: " ^ name))
+  | EGlobal (_, _, lgn) when is_listlike_cons (lmunge lgn) && List.length args = 2 ->
+    buf_add b ("(" ^ arg_str (List.nth args 0) ^ " :: " ^ arg_str (List.nth args 1) ^ ")")
+  | EGlobal (_, _, lgn) when is_listlike_nil (lmunge lgn) && args = [] ->
+    (match listlike_ctor (lmunge lgn) with
+     | Some (elem, false) -> buf_add b ("(([] : List " ^ lean_ty elem ^ "))")
+     | _ -> ())
+  | _ ->
+    (* constructor or plain function application *)
+    let hd = Buffer.create 32 in
+    emit_expr hd c;
+    buf_add b ("(" ^ Buffer.contents hd);
+    List.iter (fun a -> buf_add b (" " ^ arg_str a)) args;
+    buf_add b ")"
+
+(* match-on-option chains: each EMatchOpt node carries one real clause in
+   either its some- or none-position, with the other position continuing
+   the chain (another EMatchOpt/EVariant on the same scrutinee, a bare
+   wildcard body, or the no-match terminator) *)
+and emit_matchopt_chain b e =
+  match e.desc with
+  | EMatchOpt (se, _, _, _) ->
+    let scrut = Buffer.create 32 in
+    emit_expr scrut se;
+    let some_clause = ref None and none_clause = ref None and wild = ref None in
+    let is_cont x =
+      match x.desc with
+      | EMatchOpt (se2, _, _, _) when se2 == se -> true
+      | ECall ({ desc = EBuiltin "no-match"; _ }, _) -> true
+      | _ -> false
+    in
+    let rec walk x =
+      match x.desc with
+      | EMatchOpt (se2, nb, s_e, n_e) when se2 == se ->
+        if is_cont s_e then begin
+          none_clause := Some n_e;
+          walk s_e
+        end else if is_cont n_e then begin
+          some_clause := Some (nb, s_e);
+          walk n_e
+        end else begin
+          some_clause := Some (nb, s_e);
+          none_clause := Some n_e
+        end
+      | ECall ({ desc = EBuiltin "no-match"; _ }, _) -> ()
+      | _ -> wild := Some x
+    in
+    walk e;
+    buf_add b ("(match " ^ Buffer.contents scrut ^ " with");
+    (match !some_clause with
+     | Some (nb, body) ->
+       buf_add b (" | some " ^ safe (binder_name nb) ^ " => ");
+       emit_expr b body
+     | None -> ());
+    (match !none_clause with
+     | Some body ->
+       buf_add b " | none => ";
+       emit_expr b body
+     | None -> ());
+    (match !wild with
+     | Some x ->
+       buf_add b " | _ => ";
+       emit_expr b x
+     | None -> ());
+    buf_add b ")"
+  | _ -> assert false
+
+(* recognize a chain of EVariant tests over one scrutinee as a single
+   multi-clause Lean match. The chain is physically shared: infer builds
+   nested EVariant nodes that all close over the same scrutinee expr. *)
+and emit_variant_match b e =
+  match e.desc with
+  | EVariant (se, _, _, _, _) ->
+    let scrut = Buffer.create 32 in
+    emit_expr scrut se;
+    let clauses = ref [] in
+    let rec walk x =
+      match x.desc with
+      | EVariant (se2, vc, bs, te', next) when se2 == se ->
+        clauses := (vc, bs, te') :: !clauses;
+        walk next
+      | ECall ({ desc = EBuiltin "no-match"; _ }, _) -> ()
+      | _ -> clauses := ("_", [], x) :: !clauses
+    in
+    walk e;
+    buf_add b ("(match " ^ Buffer.contents scrut ^ " with");
+    List.iter
+      (fun (vc, bs, body) ->
+        buf_add b " | ";
+        if vc = "_" then buf_add b "_"
+        else begin
+          let cn =
+            match String.index_opt vc '.' with
+            | Some i -> String.sub vc (i + 1) (String.length vc - i - 1)
+            | None -> vc
+          in
+          let cn' = uncapitalize cn in
+          (match listlike_ctor cn' with
+           | Some (_, false) -> buf_add b "[]"
+           | Some (_, true) ->
+             (match bs with
+              | [ b1; b2 ] ->
+                buf_add b (safe (binder_name b1) ^ " :: " ^ safe (binder_name b2))
+              | _ -> buf_add b "_")
+           | None ->
+             (match Hashtbl.find_opt ctor_owner cn' with
+              | Some t -> buf_add b (t ^ "." ^ cn')
+              | None -> buf_add b cn');
+             List.iter (fun bd -> buf_add b (" " ^ safe (binder_name bd))) bs)
+        end;
+        buf_add b " => ";
+        emit_expr b body)
+      (List.rev !clauses);
+    buf_add b ")"
+  | _ -> assert false
+
+(* ---------- top level ---------- *)
+
+let emit_variant_body b (_l, n, ps, cs) =
+  if ps <> [] then unsupported "polymorphic defvariant (yet)";
+  buf_add b ("inductive " ^ String.capitalize_ascii (lmunge n) ^ " where\n");
+  List.iter
+    (fun (c, flds) ->
+      buf_add b ("  | " ^ uncapitalize (lmunge c));
+      List.iter (fun (fn, t) -> buf_add b (" (" ^ lmunge fn ^ " : " ^ lean_ty t ^ ")")) flds;
+      buf_add b "\n")
+    cs
+
+let emit_variant b v = emit_variant_body b v
+
+let emit_topdef b (d : topdef) =
+  match d.texpr.desc with
+  | EFun fn ->
+    buf_add b ("def " ^ safe (lmunge d.tname) ^ " ");
+    (match fn.fself with
+     | Some sb -> Hashtbl.replace self_binders sb.bid (safe (lmunge d.tname))
+     | None -> ());
+    List.iter
+      (fun p -> buf_add b ("(" ^ safe (binder_name p) ^ " : " ^ lean_ty (repr p.bty) ^ ") "))
+      fn.params;
+    let ret =
+      match repr d.texpr.ety with
+      | TFun (_, r) -> r
+      | _ -> TUnit
+    in
+    buf_add b (": " ^ lean_ty ret ^ " :=\n  ");
+    emit_expr b fn.body;
+    buf_add b "\n"
+  | _ ->
+    buf_add b ("def " ^ safe (lmunge d.tname) ^ " : " ^ lean_ty (repr d.texpr.ety) ^ " :=\n  ");
+    emit_expr b d.texpr;
+    buf_add b "\n"
+
+let emit_program (mods : modl list) : string =
+  List.iter
+    (fun (m : modl) ->
+      List.iter
+        (function
+          | TVariant (_, n, _, cs, _) ->
+            detect_listlike n cs;
+            List.iter
+              (fun (c, _) -> Hashtbl.replace ctor_owner (uncapitalize (lmunge c)) (String.capitalize_ascii (lmunge n)))
+              cs
+          | _ -> ())
+        m.tops)
+    mods;
+  let b = Buffer.create 4096 in
+  buf_add b "-- generated by lg --backend=lean; do not edit\n\n";
+  List.iter
+    (fun (m : modl) ->
+      cur_mod := m.ocaml_name;
+      Emit.cur_mod := m.ocaml_name;
+      buf_add b ("namespace " ^ m.ocaml_name ^ "\n\n");
+      let rec go tops =
+        match tops with
+        | [] -> ()
+        | TVariant (l, n, ps, cs, _doc) :: rest ->
+          (* consecutive variants form one group; when their field types
+             reference each other the group must be a mutual inductive —
+             emitting every consecutive run as `mutual` is harmless for
+             independent types and correct for recursive clusters *)
+          let rec collect acc = function
+            | TVariant (l2, n2, ps2, cs2, _d2) :: tl -> collect ((l2, n2, ps2, cs2) :: acc) tl
+            | tl -> (List.rev acc, tl)
+          in
+          let run, rest' = collect [ (l, n, ps, cs) ] rest in
+          let run = List.filter (fun (_, vn, _, _) -> not (is_listlike vn)) run in
+          (match run with
+           | [] -> ()
+           | [ one ] -> emit_variant b one; buf_add b "\n"
+           | _ ->
+             buf_add b "mutual\n";
+             List.iter (fun v -> emit_variant_body b v; buf_add b "\n") run;
+             buf_add b "end\n\n");
+          go rest' 
+        | TDef d :: rest ->
+          (* gather the consecutive def run for SCC grouping *)
+          let rec collect acc = function
+            | TDef x :: tl -> collect (x :: acc) tl
+            | tl -> (List.rev acc, tl)
+          in
+          let run, rest' = collect [ d ] rest in
+          let groups = Emit.fn_groups run in
+          List.iter
+            (fun (isrec, scc) ->
+              match scc with
+              | [ one ] when not isrec ->
+                emit_topdef b one; buf_add b "\n"
+              | _ ->
+                buf_add b "mutual\n";
+                List.iter (fun x -> emit_topdef b x; buf_add b "\n") scc;
+                buf_add b "end\n\n")
+            groups;
+          go rest'
+        | TEffect _ :: rest -> go rest  (* top-level effects have no place in the model *)
+        | TExtern _ :: _ -> unsupported "extern-type"
+        | TFfi _ :: _ -> unsupported "ffi"
+      in
+      go m.tops;
+      buf_add b ("end " ^ m.ocaml_name ^ "\n\n"))
+    mods;
+  Buffer.contents b
