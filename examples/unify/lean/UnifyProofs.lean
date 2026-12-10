@@ -731,6 +731,16 @@ theorem reresolve (a : Tyx) (s s' : Subst) (hext : Extends s' s) :
       intro htri
       rw [resolve_compose a _ id ty, resolve_compose (resolve a _) _ id ty, ih htri]
 
+/-- subst_refs decomposes over bottom insertion: the appended binding type
+    contributes its variables -/
+theorem subst_refs_insert (v id : Int) (ty : Tyx) (s : Subst) :
+    subst_refs v (insert_bottom id ty s) = (subst_refs v s || occurs_in v ty) := by
+  induction s with
+  | snil => simp only [insert_bottom, subst_refs, Bool.false_or, Bool.or_false]
+  | scons x xty stail ih =>
+      simp only [insert_bottom, subst_refs, ih]
+      rw [Bool.or_assoc]
+
 /-- triangularity is preserved by bottom-insertion of a fully-resolved
     binding whose variables are unbound and which passes the occurs check -/
 theorem triangular_insert (s : Subst) (id : Int) (ty : Tyx)
@@ -738,28 +748,143 @@ theorem triangular_insert (s : Subst) (id : Int) (ty : Tyx)
     (hunbound : ∀ v, occurs_in v ty = true → bound_in v s = false)
     (hself : occurs_in id ty = false) :
     triangular (insert_bottom id ty s) := by
-  sorry
+  induction s with
+  | snil =>
+      simp only [insert_bottom, triangular]
+      refine ⟨trivial, rfl, ?_⟩
+      intro v hv hvid
+      subst hvid
+      rw [hv] at hself
+      simp at hself
+  | scons x xty stail ih =>
+      obtain ⟨htri_tail, hrefs, hselfx⟩ := htri
+      simp only [insert_bottom, triangular]
+      have htail : triangular (insert_bottom id ty stail) := ih htri_tail (by
+        intro v hv
+        have hb := hunbound v hv
+        simp only [bound_in, Bool.or_eq_false_iff] at hb
+        exact hb.2)
+      refine ⟨htail, ?_, ?_⟩
+      · rw [subst_refs_insert, hrefs, Bool.false_or]
+        cases hocc : occurs_in x ty with
+        | false => rfl
+        | true =>
+            have hb := hunbound x hocc
+            simp only [bound_in, Bool.or_eq_false_iff] at hb
+            simp at hb
+      · exact hselfx
 
-/-- the main soundness theorem: whenever fuelled unification succeeds, both
-    input types resolve to the same type under the extended substitution.
-    Proven simultaneously with the pair-list version by induction on fuel. -/
-theorem unify_sound (f : Fuel) :
-    (∀ a b s s', unify a b s f = some s' → resolve a s' = resolve b s') ∧
-    (∀ xs ys s s', unify_pair_list xs ys s f = some s' →
-      resolve_list xs s' = resolve_list ys s') := by
+/-- list version of the re-resolution identity -/
+theorem reresolve_list (ts : List Tyx) (s s' : Subst) (hext : Extends s' s) :
+    triangular s → resolve_list ts s' = resolve_list (resolve_list ts s) s' := by
+  induction ts with
+  | nil => intro; simp only [resolve_list]
+  | cons hd tl ih =>
+      intro htri
+      simp only [resolve_list]
+      rw [reresolve hd s s' hext htri, ih htri]
+
+/-- unification preserves triangularity: bindings are inserted only for
+    variables whose resolution passed the occurs check, and the inserted
+    type is fully resolved so its variables are globally unbound. -/
+theorem unify_triangular (f : Fuel) :
+    (∀ a b s s', triangular s → unify a b s f = some s' → triangular s') ∧
+    (∀ xs ys s s', triangular s → unify_pair_list xs ys s f = some s' → triangular s') := by
   induction f with
   | fz =>
       constructor
-      · intro a b s s' h
+      · intro a b s s' htri h
         simp only [unify] at h
         nomatch h
-      · intro xs ys s s' h
+      · intro xs ys s s' htri h
         simp only [unify_pair_list] at h
         nomatch h
   | fs fp ih =>
       obtain ⟨ihu, ihp⟩ := ih
       constructor
-      · intro a b s s' h
+      · intro a b s s' htri h
+        simp only [unify] at h
+        split at h
+        · injection h with hs
+          subst hs
+          exact htri
+        · split at h
+          · rename_i x bt hra
+            split at h
+            · nomatch h
+            · rename_i hocc
+              injection h with hs
+              subst hs
+              exact triangular_insert s bt (resolve b s) htri
+                (fun v hv => output_vars_unbound b s htri v hv)
+                (Bool.not_eq_true _ ▸ hocc)
+          · rename_i hnotvar
+            split at h
+            · rename_i x bt hrb
+              split at h
+              · nomatch h
+              · rename_i hocc
+                injection h with hs
+                subst hs
+                exact triangular_insert s bt (resolve a s) htri
+                  (fun v hv => output_vars_unbound a s htri v hv)
+                  (Bool.not_eq_true _ ▸ hocc)
+            · split at h
+              · split at h
+                · exact ihu _ _ _ _ htri h
+                · nomatch h
+              · split at h
+                · exact ihp _ _ _ _ htri h
+                · nomatch h
+              · split at h
+                · split at h
+                  · rename_i ov hpair
+                    rename_i aa ra2 ab rb2 hra2 hrb2
+                    exact ihu _ _ _ _ (ihp _ _ _ _ htri hpair) h
+                  · nomatch h
+                · nomatch h
+              · split at h
+                · split at h
+                  · exact ihp _ _ _ _ htri h
+                  · nomatch h
+                · nomatch h
+              · nomatch h
+      · intro xs ys s s' htri h
+        simp only [unify_pair_list] at h
+        split at h
+        · split at h
+          · injection h with hs
+            subst hs
+            exact htri
+          · nomatch h
+        · split at h
+          · nomatch h
+          · split at h
+            · rename_i ov hhead
+              exact ihp _ _ _ _ (ihu _ _ _ _ htri hhead) h
+            · nomatch h
+
+/-- the main soundness theorem: whenever fuelled unification succeeds on a
+    triangular substitution, both input types resolve to the same type under
+    the extended substitution. Proven simultaneously with the pair-list
+    version by induction on fuel. -/
+theorem unify_sound (f : Fuel) :
+    (∀ a b s s', triangular s → unify a b s f = some s' → resolve a s' = resolve b s') ∧
+    (∀ xs ys s s', triangular s → unify_pair_list xs ys s f = some s' →
+      resolve_list xs s' = resolve_list ys s') := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' htri h
+        simp only [unify] at h
+        nomatch h
+      · intro xs ys s s' htri h
+        simp only [unify_pair_list] at h
+        nomatch h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' htri h
         simp only [unify] at h
         split at h
         · rename_i heq
@@ -791,8 +916,89 @@ theorem unify_sound (f : Fuel) :
                 have ha : resolve a (insert_bottom bt (resolve a s) s) = resolve a s :=
                   resolve_insert_irrel a s bt (resolve a s) (Bool.not_eq_true _ ▸ hocc)
                 rw [ha, hb]
-            · sorry
-      · intro xs ys s s' h
-        sorry
+            · split at h
+              · rename_i ea hra
+                split at h
+                · rename_i eb hrb
+                  have hext : Extends s' s := (unify_extends fp).1 ea eb s s' h
+                  have hr1 : resolve a s' = Tyx.tlist (resolve ea s') := by
+                    rw [reresolve a s s' hext htri, hra]
+                    simp only [resolve]
+                  have hr2 : resolve b s' = Tyx.tlist (resolve eb s') := by
+                    rw [reresolve b s s' hext htri, hrb]
+                    simp only [resolve]
+                  rw [hr1, hr2, ihu ea eb s s' htri h]
+                · nomatch h
+              · rename_i xa hra
+                split at h
+                · rename_i xb hrb
+                  have hext : Extends s' s := (unify_extends fp).2 xa xb s s' h
+                  have hr1 : resolve a s' = Tyx.ttuple (resolve_list xa s') := by
+                    rw [reresolve a s s' hext htri, hra]
+                    simp only [resolve]
+                  have hr2 : resolve b s' = Tyx.ttuple (resolve_list xb s') := by
+                    rw [reresolve b s s' hext htri, hrb]
+                    simp only [resolve]
+                  rw [hr1, hr2, ihp xa xb s s' htri h]
+                · nomatch h
+              · rename_i aa ra2 hra
+                split at h
+                · rename_i ab rb2 hrb
+                  split at h
+                  · rename_i ov hpair
+                    have htri_ov : triangular ov := (unify_triangular fp).2 aa ab s ov htri hpair
+                    have hext_ov : Extends ov s := (unify_extends fp).2 aa ab s ov hpair
+                    have hext_s'ov : Extends s' ov := (unify_extends fp).1 ra2 rb2 ov s' h
+                    have hext : Extends s' s := extends_trans hext_s'ov hext_ov
+                    have hr1 : resolve a s' = Tyx.tfun (resolve_list aa s') (resolve ra2 s') := by
+                      rw [reresolve a s s' hext htri, hra]
+                      simp only [resolve]
+                    have hr2 : resolve b s' = Tyx.tfun (resolve_list ab s') (resolve rb2 s') := by
+                      rw [reresolve b s s' hext htri, hrb]
+                      simp only [resolve]
+                    have hret : resolve ra2 s' = resolve rb2 s' := ihu ra2 rb2 ov s' htri_ov h
+                    have hargs2 : resolve_list aa ov = resolve_list ab ov := ihp aa ab s ov htri hpair
+                    have hargs : resolve_list aa s' = resolve_list ab s' :=
+                      extends_preserve_list aa ab ov s' hext_s'ov hargs2
+                    rw [hr1, hr2, hargs, hret]
+                  · nomatch h
+                · nomatch h
+              · rename_i na xa hra
+                split at h
+                · rename_i nb xb hrb
+                  split at h
+                  · have hext : Extends s' s := (unify_extends fp).2 xa xb s s' h
+                    have hr1 : resolve a s' = Tyx.tcon na (resolve_list xa s') := by
+                      rw [reresolve a s s' hext htri, hra]
+                      simp only [resolve]
+                    have hr2 : resolve b s' = Tyx.tcon nb (resolve_list xb s') := by
+                      rw [reresolve b s s' hext htri, hrb]
+                      simp only [resolve]
+                    rename_i hname
+                    have hn : na = nb := of_decide_eq_true hname
+                    rw [hr1, hr2, hn, ihp xa xb s s' htri h]
+                  · nomatch h
+                · nomatch h
+              · nomatch h
+      · intro xs ys s s' htri h
+        simp only [unify_pair_list] at h
+        split at h
+        · split at h
+          · injection h with hs
+            subst hs
+            rfl
+          · nomatch h
+        · split at h
+          · nomatch h
+          · split at h
+            · rename_i ov hhead
+              have htri_ov : triangular ov := (unify_triangular fp).1 _ _ s ov htri hhead
+              have hext_s'ov : Extends s' ov := (unify_extends fp).2 _ _ ov s' h
+              have hhead2 : resolve _ ov = resolve _ ov := ihu _ _ s ov htri hhead
+              have hheadlift := extends_preserve _ _ ov s' hext_s'ov hhead2
+              have htail : resolve_list _ s' = resolve_list _ s' := ihp _ _ ov s' htri_ov h
+              simp only [resolve_list]
+              rw [hheadlift, htail]
+            · nomatch h
 
 end Unify
