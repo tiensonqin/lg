@@ -195,3 +195,116 @@
                               None)
                           _ None)
                       _ None))))))))
+
+;; ---------- type schemes: generalization and instantiation ----------
+;;
+;; aligned with src/typ.ml: scheme = { svars; sty }, generalize quantifies
+;; free vars not free in the environment, instantiate replaces them with
+;; fresh variables. the production instantiate uses a stateful counter;
+;; the model threads it explicitly — freshness reasoning is the new
+;; mathematical content of this layer.
+
+(defvariant intlist
+  (inil)
+  (icons [ihead int] [itail intlist]))
+
+(defn append-int [xs ys]
+  (match xs
+    inil ys
+    (icons h t) (icons h (append-int t ys))))
+
+(defn mem-int [x xs]
+  (match xs
+    inil false
+    (icons h t) (if (= h x) true (mem-int x t))))
+
+(declare ^(fn [tyx] intlist) free-vars)
+
+(defn free-vars-list [ts]
+  (match ts
+    tnil inil
+    (tcons h t) (append-int (free-vars h) (free-vars-list t))))
+
+(defn free-vars [t]
+  (match t
+    (tvar id) (icons id inil)
+    (tlist e) (free-vars e)
+    (ttuple es) (free-vars-list es)
+    (tfun args ret) (append-int (free-vars-list args) (free-vars ret))
+    (tcon _n xs) (free-vars-list xs)
+    _ inil))
+
+;; candidates with duplicates removed, first occurrence kept
+(defn dedupe-int [xs]
+  (match xs
+    inil inil
+    (icons h t)
+      (if (mem-int h t)
+        (dedupe-int t)
+        (icons h (dedupe-int t)))))
+
+;; elements of candidates not present in excluded
+(defn filter-not-in [excluded candidates]
+  (match candidates
+    inil inil
+    (icons h t)
+      (if (mem-int h excluded)
+        (filter-not-in excluded t)
+        (icons h (filter-not-in excluded t)))))
+
+(defvariant scheme
+  (mk-scheme [svars intlist] [body tyx]))
+
+;; quantify exactly the free variables of t absent from the environment —
+;; the production generalize with env-free precollected.
+(defn generalize [env-free t]
+  (mk-scheme (dedupe-int (filter-not-in env-free (free-vars t))) t))
+
+;; ---------- instantiation ----------
+
+;; structural single-pass renaming application — unlike scan-resolution,
+;; instantiation substitutes variables exactly once, so no triangularity
+;; or chaining is involved: lookup hits replace, misses keep.
+(declare ^(fn [subst tyx] tyx) rename-apply)
+
+(defn rename-apply-list [s ts]
+  (match ts
+    tnil tnil
+    (tcons h t) (tcons (rename-apply s h) (rename-apply-list s t))))
+
+(defn rename-apply [s t]
+  (match t
+    (tvar id)
+      (match (subst-lookup id s)
+        (Some ty) ty
+        None t)
+    (tlist e) (tlist (rename-apply s e))
+    (ttuple es) (ttuple (rename-apply-list s es))
+    (tfun args ret) (tfun (rename-apply-list s args) (rename-apply s ret))
+    (tcon n xs) (tcon n (rename-apply-list s xs))
+    _ t))
+
+;; assign each quantified variable a fresh id from the counter, in order
+(defvariant renaming
+  (mk-renaming [rsubst subst] [rnext int]))
+
+(defn build-renaming [xs counter]
+  (match xs
+    inil (mk-renaming snil counter)
+    (icons h t)
+      (match (build-renaming t (+ counter 1))
+        (mk-renaming rs rn)
+          (mk-renaming (scons h (tvar counter) rs) rn))))
+
+(defvariant inst-result
+  (mk-inst [itype tyx] [inext int]))
+
+;; instantiate: replace quantified variables with fresh ones above the
+;; counter. production draws from a global counter; the model returns the
+;; new counter explicitly.
+(defn instantiate [sch counter]
+  (match sch
+    (mk-scheme svars body)
+      (match (build-renaming svars counter)
+        (mk-renaming rs rn)
+          (mk-inst (rename-apply rs body) rn))))

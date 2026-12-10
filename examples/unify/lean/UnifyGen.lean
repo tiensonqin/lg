@@ -66,5 +66,53 @@ def unify (a__69 : Tyx) (b__70 : Tyx) (s__71 : Subst) (f__72 : Fuel) : (Option S
 
 end
 
+def append_int (xs__94 : (List Int)) (ys__95 : (List Int)) : (List Int) :=
+  (match xs__94 with | [] => ys__95 | h__97 :: t__98 => (h__97 :: (append_int t__98 ys__95)))
+
+def mem_int (x__99 : Int) (xs__100 : (List Int)) : Bool :=
+  (match xs__100 with | [] => false | h__102 :: t__103 => ((decide (h__102 = x__99)) || (mem_int x__99 t__103)))
+
+def dedupe_int (xs__117 : (List Int)) : (List Int) :=
+  (match xs__117 with | [] => (([] : List Int)) | h__119 :: t__120 => (if (mem_int h__119 t__120) then (dedupe_int t__120) else (h__119 :: (dedupe_int t__120))))
+
+def filter_not_in (excluded__121 : (List Int)) (candidates__122 : (List Int)) : (List Int) :=
+  (match candidates__122 with | [] => (([] : List Int)) | h__124 :: t__125 => (if (mem_int h__124 excluded__121) then (filter_not_in excluded__121 t__125) else (h__124 :: (filter_not_in excluded__121 t__125))))
+
+mutual
+def free_vars_list (ts__104 : (List Tyx)) : (List Int) :=
+  (match ts__104 with | [] => (([] : List Int)) | h__106 :: t__107 => (append_int (free_vars h__106) (free_vars_list t__107)))
+
+def free_vars (t__108 : Tyx) : (List Int) :=
+  (match t__108 with | Tyx.tvar id__110 => (id__110 :: (([] : List Int))) | Tyx.tlist e__111 => (free_vars e__111) | Tyx.ttuple es__112 => (free_vars_list es__112) | Tyx.tfun args__113 ret__114 => (append_int (free_vars_list args__113) (free_vars ret__114)) | Tyx.tcon _n__115 xs__116 => (free_vars_list xs__116) | _ => (([] : List Int)))
+
+end
+
+inductive Scheme where
+  | mk_scheme (svars : (List Int)) (body : Tyx)
+
+def generalize (env_free__126 : (List Int)) (t__127 : Tyx) : Scheme :=
+  (Scheme.mk_scheme (dedupe_int (filter_not_in env_free__126 (free_vars t__127))) t__127)
+
+mutual
+def rename_apply_list (s__129 : Subst) (ts__130 : (List Tyx)) : (List Tyx) :=
+  (match ts__130 with | [] => (([] : List Tyx)) | h__132 :: t__133 => ((rename_apply s__129 h__132) :: (rename_apply_list s__129 t__133)))
+
+def rename_apply (s__134 : Subst) (t__135 : Tyx) : Tyx :=
+  (match t__135 with | Tyx.tvar id__137 => (match (subst_lookup id__137 s__134) with | some ov__138 => (let ty__139 := ov__138; ty__139) | none => t__135) | Tyx.tlist e__141 => (Tyx.tlist (rename_apply s__134 e__141)) | Tyx.ttuple es__142 => (Tyx.ttuple (rename_apply_list s__134 es__142)) | Tyx.tfun args__143 ret__144 => (Tyx.tfun (rename_apply_list s__134 args__143) (rename_apply s__134 ret__144)) | Tyx.tcon n__145 xs__146 => (Tyx.tcon n__145 (rename_apply_list s__134 xs__146)) | _ => t__135)
+
+end
+
+inductive Renaming where
+  | mk_renaming (rsubst : Subst) (rnext : Int)
+
+def build_renaming (xs__147 : (List Int)) (counter__148 : Int) : Renaming :=
+  (match xs__147 with | [] => (Renaming.mk_renaming Subst.snil counter__148) | h__150 :: t__151 => (match (build_renaming t__151 (counter__148 + 1)) with | Renaming.mk_renaming rs__152 rn__153 => (Renaming.mk_renaming (Subst.scons h__150 (Tyx.tvar counter__148) rs__152) rn__153)))
+
+inductive Inst_result where
+  | mk_inst (itype : Tyx) (inext : Int)
+
+def instantiate (sch__154 : Scheme) (counter__155 : Int) : Inst_result :=
+  (match sch__154 with | Scheme.mk_scheme svars__157 body__158 => (match (build_renaming svars__157 counter__155) with | Renaming.mk_renaming rs__159 rn__160 => (Inst_result.mk_inst (rename_apply rs__159 body__158) rn__160)))
+
 end Unify
 
