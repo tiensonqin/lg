@@ -477,6 +477,59 @@ and emit_variant_match b e =
     buf_add b ")"
   | _ -> assert false
 
+
+(* dependency-aware variant clustering: a variant only joins a mutual
+   inductive group when its fields genuinely reference another variant in
+   the group. Over-grouping is harmless semantically but destroys proof
+   ergonomics — `induction` does not support mutually inductive types. *)
+let variant_refs cs =
+  let rec collect acc t =
+    match repr t with
+    | TCon (n, args) -> List.fold_left collect (n :: acc) args
+    | TList x | TVec x | TSeq x | TSet x | TAtom x | TOption x | TImplicit x -> collect acc x
+    | TMap (k, v) -> collect (collect acc k) v
+    | TTuple ts -> List.fold_left collect acc ts
+    | TFun (ts, r) -> collect (List.fold_left collect acc ts) r
+    | _ -> acc
+  in
+  List.fold_left (fun acc (_, flds) -> List.fold_left (fun a2 (_, t) -> collect a2 t) acc flds) [] cs
+
+(* emit order for a module's variants: each cluster is the transitive
+   forward-reference closure of its first un-emitted member, emitted when
+   that member is reached in source order *)
+let variant_clusters (m : modl) : string list list =
+  let variants =
+    List.filter_map (function TVariant (_, n, _, cs, _) -> Some (n, cs) | _ -> None) m.tops
+  in
+  let order = List.map fst variants in
+  let refs_of n = match List.assoc_opt n variants with
+    | Some cs -> List.filter (fun r -> List.mem r order) (variant_refs cs)
+    | None -> []
+  in
+  (* transitive closure over references *)
+  let closure seed =
+    let rec grow seen work =
+      match work with
+      | [] -> seen
+      | x :: tl ->
+        if List.mem x seen then grow seen tl
+        else grow (x :: seen) (refs_of x @ tl)
+    in
+    grow [] [ seed ]
+  in
+  let emitted = ref [] in
+  List.filter_map
+    (fun n ->
+      if List.mem n !emitted then None
+      else begin
+        let cl = closure n in
+        (* preserve source order within the cluster *)
+        let cl = List.filter (fun x -> List.mem x cl) order in
+        emitted := cl @ !emitted;
+        Some cl
+      end)
+    order
+
 (* ---------- proof scaffolding generation ----------
 
    When a module contains a state machine written to the verification
@@ -721,29 +774,43 @@ let emit_program (mods : modl list) : string =
     (fun (m : modl) ->
       cur_mod := m.ocaml_name;
       Emit.cur_mod := m.ocaml_name;
+      let clusters = variant_clusters m in
+      let emitted_vars = ref [] in
       buf_add b ("namespace " ^ m.ocaml_name ^ "\n\n");
       let rec go tops =
         match tops with
         | [] -> ()
-        | TVariant (l, n, ps, cs, _doc) :: rest ->
-          (* consecutive variants form one group; when their field types
-             reference each other the group must be a mutual inductive —
-             emitting every consecutive run as `mutual` is harmless for
-             independent types and correct for recursive clusters *)
-          let rec collect acc = function
-            | TVariant (l2, n2, ps2, cs2, _d2) :: tl -> collect ((l2, n2, ps2, cs2) :: acc) tl
-            | tl -> (List.rev acc, tl)
-          in
-          let run, rest' = collect [ (l, n, ps, cs) ] rest in
-          let run = List.filter (fun (_, vn, _, _) -> not (is_listlike vn)) run in
-          (match run with
-           | [] -> ()
-           | [ one ] -> emit_variant b one; buf_add b "\n"
-           | _ ->
-             buf_add b "mutual\n";
-             List.iter (fun v -> emit_variant_body b v; buf_add b "\n") run;
-             buf_add b "end\n\n");
-          go rest' 
+        | TVariant (_l, n, _ps, _cs, _doc) :: rest ->
+          if List.mem n !emitted_vars then go rest
+          else begin
+            (* dependency-aware clustering: emit exactly the variants in this
+               one's transitive reference cluster; members need not be
+               consecutive in source order *)
+            let cluster =
+              match List.find_opt (fun cl -> List.mem n cl) clusters with
+              | Some cl -> cl
+              | None -> [ n ]
+            in
+            let all = TVariant (_l, n, _ps, _cs, _doc) :: rest in
+            let members, others =
+              List.partition
+                (function TVariant (_, n2, _, _, _) -> List.mem n2 cluster | _ -> false)
+                all
+            in
+            let vs =
+              List.filter_map (function TVariant (l2, n2, ps2, cs2, _) -> Some (l2, n2, ps2, cs2) | _ -> None) members
+            in
+            let vs = List.filter (fun (_, vn, _, _) -> not (is_listlike vn)) vs in
+            (match vs with
+             | [] -> ()
+             | [ one ] -> emit_variant b one; buf_add b "\n"
+             | _ ->
+               buf_add b "mutual\n";
+               List.iter (fun v -> emit_variant_body b v; buf_add b "\n") vs;
+               buf_add b "end\n\n");
+            emitted_vars := cluster @ !emitted_vars;
+            go others
+          end
         | TDef d :: rest ->
           (* gather the consecutive def run for SCC grouping *)
           let rec collect acc = function
