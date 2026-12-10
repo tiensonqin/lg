@@ -6,14 +6,17 @@
 ;; the two is the spec: the OCaml code is an imperative refinement of this
 ;; pure model.
 ;;
-;; Termination: unification is not structurally recursive (recursion passes
-;; through substitution lookup), so the model is fuelled — every recursion
-;; consumes one unit of fuel. Soundness theorems quantify over successful
-;; runs at any fuel level; production termination means some fuel suffices.
+;; Termination design:
+;;   * resolve/occurs/vars are TOTAL — the scan-style resolution recurses
+;;     structurally on the substitution and is accepted by Lean with the
+;;     lexicographic measure (sizeOf subst, sizeOf input).
+;;   * unify itself is genuinely non-structural (binding a variable
+;;     eliminates it everywhere, the classical circular argument), so it
+;;     remains fuelled. Soundness theorems quantify over successful runs
+;;     at any fuel level; the spec is a direct equality of resolve —
+;;     no fuel reasoning appears in the helper layer at all.
 
 (ns unify)
-
-;; ---------- types: the HM core subset (no implicit/any/dyn) ----------
 
 (defvariant tyxlist
   (tnil)
@@ -30,7 +33,7 @@
   (tvar [id int])
   (tcon [name string] [targs tyxlist]))
 
-;; unary fuel, structurally recursive in both backends
+;; unary fuel, structurally recursive in both backends — used ONLY by unify
 (defvariant fuel
   (fz)
   (fs [fpred fuel]))
@@ -47,21 +50,61 @@
     (scons sid sty stail)
       (if (= sid id) (Some sty) (subst-lookup id stail))))
 
-;; chain-walk a variable through the substitution, fuelled
-(defn walk [t s f]
-  (match f
-    fz t
-    (fs fp)
-      (match t
-        (tvar id)
-          (match (subst-lookup id s)
-            (Some bound) (walk bound s fp)
-            None t)
-        _ t)))
+;; ---------- resolve: full substitution application (total) ----------
 
-;; structural equality of types (physical equality in production).
-;; first slice: shallow on composites — only used for the fast path,
-;; unification correctness does not depend on its completeness.
+;; scan-style resolution: variable lookup scans the substitution, and the
+;; scan itself is the recursion — terminating for ALL substitutions,
+;; triangular or not. For triangular substitutions (the ones unification
+;; produces) this computes the correct full application.
+(declare ^(fn [tyx subst] tyx) resolve)
+
+(defn ^{:termination [(sizeOf s) (sizeOf ts)]
+        :decreasing "all_goals simp_wf <;> first | (apply Prod.Lex.left; simp; omega) | (apply Prod.Lex.right; simp; omega) | omega"}
+  resolve-list [ts s]
+  (match ts
+    tnil tnil
+    (tcons h t) (tcons (resolve h s) (resolve-list t s))))
+
+(defn ^{:termination [(sizeOf s) (sizeOf t)]
+        :decreasing "all_goals simp_wf <;> first | (apply Prod.Lex.left; simp; omega) | (apply Prod.Lex.right; simp; omega) | omega"}
+  resolve [t s]
+  (match t
+    (tvar x)
+      (match s
+        snil t
+        (scons id ty rest)
+          (if (= x id) (resolve ty rest) (resolve t rest)))
+    (tlist e) (tlist (resolve e s))
+    (ttuple es) (ttuple (resolve-list es s))
+    (tfun args ret) (tfun (resolve-list args s) (resolve ret s))
+    (tcon n xs) (tcon n (resolve-list xs s))
+    _ t))
+
+;; ---------- occurs check (total, no recursion of its own) ----------
+
+(declare ^(fn [int tyx] bool) occurs-in)
+
+(defn occurs-in-list [x ts]
+  (match ts
+    tnil false
+    (tcons h t) (if (occurs-in x h) true (occurs-in-list x t))))
+
+(defn occurs-in [x t]
+  (match t
+    (tvar id) (= x id)
+    (tlist e) (occurs-in x e)
+    (ttuple es) (occurs-in-list x es)
+    (tfun args ret) (if (occurs-in-list x args) true (occurs-in x ret))
+    (tcon _n xs) (occurs-in-list x xs)
+    _ false))
+
+;; x occurs in t under substitution s
+(defn occurs [x t s] (occurs-in x (resolve t s)))
+
+;; ---------- structural equality fast path ----------
+
+;; shallow by design — only used as a fast path; unification correctness
+;; does not depend on its completeness.
 (defn ty-eq [a b]
   (match a
     tint (match b tint true _ false)
@@ -72,59 +115,7 @@
     (tcon na _xa) (match b (tcon nb _xb) (= na nb) _ false)
     _ false))
 
-;; occurs check, fuelled. out of fuel conservatively answers true
-;; (blocks the binding) — soundness is preserved because theorems only
-;; constrain successful unifications.
-(declare ^(fn [int tyx subst fuel] bool) occurs)
-
-(defn occurs-list [id ts s f]
-  (match ts
-    tnil false
-    (tcons h t) (if (occurs id h s f) true (occurs-list id t s f))))
-
-(defn occurs [id t s f]
-  (match f
-    fz true
-    (fs fp)
-      (match (walk t s fp)
-        (tvar id2) (= id id2)
-        (tlist e) (occurs id e s fp)
-        (ttuple es) (occurs-list id es s fp)
-        (tfun args ret) (if (occurs-list id args s fp) true (occurs id ret s fp))
-        (tcon _n xs) (occurs-list id xs s fp)
-        _ false)))
-
-;; ---------- substitution application ----------
-
-;; fully apply a substitution to a type, fuelled. out of fuel returns the
-;; type unapplied — theorems quantify over sufficient fuel.
-(declare ^(fn [tyx subst fuel] tyx) apply-subst)
-
-(defn apply-list [ts s f]
-  (match ts
-    tnil tnil
-    (tcons h t) (tcons (apply-subst h s f) (apply-list t s f))))
-
-(defn apply-subst [t s f]
-  (match f
-    fz t
-    (fs fp)
-      (match t
-        (tvar id)
-          (match (subst-lookup id s)
-            (Some bound) (apply-subst bound s fp)
-            None t)
-        (tlist e) (tlist (apply-subst e s fp))
-        (ttuple es) (ttuple (apply-list es s fp))
-        (tfun args ret) (tfun (apply-list args s fp) (apply-subst ret s fp))
-        (tcon n xs) (tcon n (apply-list xs s fp))
-        _ t)))
-
-;; the unifier relation: s unifies a and b when full application equates them
-(defn unifies [s a b f]
-  (ty-eq (apply-subst a s f) (apply-subst b s f)))
-
-;; ---------- unification ----------
+;; ---------- unification (fuelled) ----------
 
 ;; returns None on mismatch/occurs failure/out of fuel,
 ;; (Some extended-subst) on success.
@@ -151,40 +142,40 @@
   (match f
     fz None
     (fs fp)
-      (let [wa (walk a s fp)]
-        (let [wb (walk b s fp)]
-          (if (ty-eq wa wb)
+      (let [ra (resolve a s)]
+        (let [rb (resolve b s)]
+          (if (ty-eq ra rb)
             (Some s)
-            (match wa
+            (match ra
               (tvar id)
-                (if (occurs id wb s fp)
+                (if (occurs-in id rb)
                   None
-                  (Some (scons id wb s)))
+                  (Some (scons id rb s)))
               _
-                (match wb
+                (match rb
                   (tvar id)
-                    (if (occurs id wa s fp)
+                    (if (occurs-in id ra)
                       None
-                      (Some (scons id wa s)))
+                      (Some (scons id ra s)))
                   _
-                    (match wa
+                    (match ra
                       (tlist ea)
-                        (match wb
+                        (match rb
                           (tlist eb) (unify ea eb s fp)
                           _ None)
                       (ttuple xa)
-                        (match wb
+                        (match rb
                           (ttuple xb) (unify-pair-list xa xb s fp)
                           _ None)
-                      (tfun aa ra)
-                        (match wb
-                          (tfun ab rb)
+                      (tfun aa ra2)
+                        (match rb
+                          (tfun ab rb2)
                             (match (unify-pair-list aa ab s fp)
-                              (Some s2) (unify ra rb s2 fp)
+                              (Some s2) (unify ra2 rb2 s2 fp)
                               None None)
                           _ None)
                       (tcon na xa)
-                        (match wb
+                        (match rb
                           (tcon nb xb)
                             (if (= na nb)
                               (unify-pair-list xa xb s fp)
