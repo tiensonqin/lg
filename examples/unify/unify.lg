@@ -103,8 +103,10 @@
 
 ;; ---------- structural equality fast path ----------
 
-;; shallow by design — only used as a fast path; unification correctness
-;; does not depend on its completeness.
+;; shallow by design — only used as a fast path. soundness requires
+;; ty-eq a b = true -> a = b: atomic constructors and same-id variables
+;; qualify, but tcon does NOT (name equality says nothing about the
+;; type arguments), so composite types take the slow path.
 (defn ty-eq [a b]
   (match a
     tint (match b tint true _ false)
@@ -112,7 +114,6 @@
     tstr (match b tstr true _ false)
     tunit (match b tunit true _ false)
     (tvar ia) (match b (tvar ib) (= ia ib) _ false)
-    (tcon na _xa) (match b (tcon nb _xb) (= na nb) _ false)
     _ false))
 
 ;; ---------- unification (fuelled) ----------
