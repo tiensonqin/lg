@@ -2594,32 +2594,35 @@ let emit_def_group b ds =
     emit_expr b e;
     buf_add b "))
 "
-  | [ `Variant (_l, n, ps, cs) ] ->
-    line_dir b _l;
-    let pfx =
-      match ps with
-      | [] -> ""
-      | [ v ] -> ocaml_ty v ^ " "
-      | vs -> "(" ^ String.concat ", " (List.map ocaml_ty vs) ^ ") "
-    in
-    buf_add b ("type " ^ pfx ^ munge n ^ " = ");
-    buf_add b
-      (String.concat " | "
-         (List.map
-            (fun (c, flds) ->
-              let cn = String.capitalize_ascii (munge c) in
-              (match flds with
-               | [] -> cn
-               | _ -> cn ^ " of " ^ String.concat " * " (List.map (fun (_, t) -> ocaml_ty t) flds)))
-            cs));
-    buf_add b "
+  | [ `Variants vs ] ->
+    List.iteri
+      (fun vi (_l, n, ps, cs) ->
+        if vi = 0 then line_dir b _l;
+        let pfx =
+          match ps with
+          | [] -> ""
+          | [ v ] -> ocaml_ty v ^ " "
+          | vps -> "(" ^ String.concat ", " (List.map ocaml_ty vps) ^ ") "
+        in
+        buf_add b ((if vi = 0 then "type " else "and ") ^ pfx ^ munge n ^ " = ");
+        buf_add b
+          (String.concat " | "
+             (List.map
+                (fun (c, flds) ->
+                  let cn = String.capitalize_ascii (munge c) in
+                  (match flds with
+                   | [] -> cn
+                   | _ -> cn ^ " of " ^ String.concat " * " (List.map (fun (_, t) -> ocaml_ty t) flds)))
+                cs));
+        buf_add b "
 ";
-    List.iter
-      (fun (c, flds) ->
-        Hashtbl.replace cur_v
-          (!cur_mod ^ "/" ^ munge c)
-          (!cur_mod ^ "." ^ String.capitalize_ascii (munge c), List.length flds))
-      cs
+        List.iter
+          (fun (c, flds) ->
+            Hashtbl.replace cur_v
+              (!cur_mod ^ "/" ^ munge c)
+              (!cur_mod ^ "." ^ String.capitalize_ascii (munge c), List.length flds))
+          cs)
+      vs
   | ds ->
     let all_fn = List.for_all (function `Def d -> d.tis_fn | _ -> false) ds in
     buf_add b (if all_fn then "let rec " else "let ");
@@ -2769,7 +2772,17 @@ let emit_module_body b (m : modl) =
       in
       groups (List.rev_append gs acc) rest'
     | TDef d :: rest -> groups ([ `Nonrec d ] :: acc) rest
-    | TVariant (_l, n, ps, cs, _) :: rest -> groups ([ `Variant (_l, n, ps, cs) ] :: acc) rest
+    | TVariant (_l, n, ps, cs, _) :: rest ->
+      (* consecutive variants emit as one mutual type..and group — a variant
+         whose fields reference a sibling type must not compile to an
+         unbound forward reference *)
+      let rec takev acc2 = function
+        | TVariant (l2, n2, ps2, cs2, _) :: tl -> takev ((l2, n2, ps2, cs2) :: acc2) tl
+        | tl -> (List.rev acc2, tl)
+      in
+      let vs, rest' = takev [ (_l, n, ps, cs) ] rest in
+      groups ([ `Variants vs ] :: acc) rest'
+
     | TExtern (_l, n) :: rest -> groups ([ `Extern (_l, n) ] :: acc) rest
     | TFfi (_l, n, a, r, sel, lib) :: rest -> groups ([ `Ffi (_l, n, a, r, sel, lib) ] :: acc) rest
     | TEffect e :: rest -> groups ([ `Eff e ] :: acc) rest

@@ -1,0 +1,77 @@
+;; unify_test.lg — OCaml-side functional tests of the pure unification model.
+(ns unify-test (:require [unify :as u]))
+
+;; build fuel of depth 10 for tests (literal repetition; tests only)
+(def f10 (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs u/fz)))))))))))
+
+;; some test types
+(def t-var-1 (u/tvar 1))
+(def t-var-2 (u/tvar 2))
+(def t-fun-a (u/tfun (u/tcons t-var-1 u/tnil) t-var-1))
+(def t-fun-b (u/tfun (u/tcons u/tint u/tnil) u/tint))
+
+;; 1. identical ground types unify with empty extension
+(def test1
+  (match (u/unify u/tint u/tint u/snil f10)
+    (Some _) "pass"
+    None "fail: ground types should unify"))
+
+;; 2. int vs bool fails
+(def test2
+  (match (u/unify u/tint u/tbool u/snil f10)
+    None "pass"
+    (Some _) "fail: int vs bool must not unify"))
+
+;; 3. variable binds to int
+(def test3
+  (match (u/unify t-var-1 u/tint u/snil f10)
+    (Some s)
+      (match (u/subst-lookup 1 s)
+        (Some t) (if (u/ty-eq t u/tint) "pass" "fail: var 1 should bind to int")
+        None "fail: binding missing")
+    None "fail: var-int should unify"))
+
+;; 4. occurs check: (tvar 1) vs (tlist (tvar 1)) must fail
+(def test4
+  (match (u/unify t-var-1 (u/tlist t-var-1) u/snil f10)
+    None "pass"
+    (Some _) "fail: occurs check should block infinite type"))
+
+;; 5. function types: (fn [a] a) vs (fn [int] int) — a binds to int
+(def test5
+  (match (u/unify t-fun-a t-fun-b u/snil f10)
+    (Some s)
+      (match (u/subst-lookup 1 s)
+        (Some t) (if (u/ty-eq t u/tint) "pass" "fail: var 1 should be int")
+        None "fail: binding missing")
+    None "fail: fn types should unify"))
+
+;; 6. var-var linking: unify x y then x int — y should chain to int
+(def test6
+  (match (u/unify t-var-1 t-var-2 u/snil f10)
+    (Some s1)
+      (match (u/unify t-var-1 u/tint s1 f10)
+        (Some s2)
+          (if (u/ty-eq (u/walk t-var-2 s2 f10) u/tint) "pass" "fail: chain should reach int")
+        None "fail: second unify")
+    None "fail: var-var should unify"))
+
+;; 7. conflicting bindings fail: x=int then x=bool
+(def test7
+  (match (u/unify t-var-1 u/tint u/snil f10)
+    (Some s1)
+      (match (u/unify t-var-1 u/tbool s1 f10)
+        None "pass"
+        (Some _) "fail: int then bool must conflict")
+    None "fail: first bind"))
+
+(defn run-tests []
+  (println (str "test1: " test1))
+  (println (str "test2: " test2))
+  (println (str "test3: " test3))
+  (println (str "test4: " test4))
+  (println (str "test5: " test5))
+  (println (str "test6: " test6))
+  (println (str "test7: " test7)))
+
+(run-tests)
