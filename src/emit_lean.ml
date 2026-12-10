@@ -758,13 +758,28 @@ let rec emit_measure params f =
     "(" ^ safe (lmunge f2) ^ String.concat "" (List.map (fun a -> " " ^ emit_measure params a) args) ^ ")"
   | _ -> unsupported "measure expression shape"
 
+(* a measure expr is Nat-valued when built from sizeOf applications and
+   arithmetic — those need no .toNat coercion, unlike lg ints which map
+   to Lean Int (not well-founded) *)
+let rec measure_is_nat f =
+  match f with
+  | Syntax.List (_, Syntax.Atom (_, Syntax.Symbol "sizeOf") :: _) -> true
+  | Syntax.List (_, Syntax.Atom (_, Syntax.Symbol op) :: args)
+    when List.mem op [ "+"; "-"; "*" ] && List.length args = 2 ->
+    measure_is_nat (List.nth args 0) && measure_is_nat (List.nth args 1)
+  | _ -> false
+
 let emit_termination b d params =
   (match d.tterm with
    | Some es ->
-     let ms = List.map (emit_measure params) es in
+     let conv f =
+       let m = emit_measure params f in
+       if measure_is_nat f then "(" ^ m ^ ")" else "(" ^ m ^ ").toNat"
+     in
+     let ms = List.map conv es in
      (match ms with
-      | [ one ] -> buf_add b ("\ntermination_by (" ^ one ^ ").toNat")
-      | _ -> buf_add b ("\ntermination_by (" ^ String.concat ", " (List.map (fun x -> "(" ^ x ^ ").toNat") ms) ^ ")"))
+      | [ one ] -> buf_add b ("\ntermination_by " ^ one)
+      | _ -> buf_add b ("\ntermination_by (" ^ String.concat ", " ms ^ ")"))
    | None -> ());
   (match d.tdecr with
    | Some t -> buf_add b ("\ndecreasing_by " ^ t ^ "\n")

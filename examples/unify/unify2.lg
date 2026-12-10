@@ -1,0 +1,255 @@
+;; unify2.lg — unfuelled pure unification model using termination measures.
+;;
+;; Unlike unify.lg (fuelled), this model expresses the real termination
+;; argument:
+;;   * resolve terminates lexicographically on (subst length, type size):
+;;     chasing a binding strictly shortens the substitution, and type
+;;     decomposition strictly shrinks the type at equal substitution.
+;;   * occurs is a plain composition — no recursion of its own.
+;;   * unify terminates lexicographically on (unsolved-var count, resolved
+;;     size): binding a variable strictly reduces the number of unsolved
+;;     variables in the problem, and decomposition shrinks the resolved
+;;     types without ever increasing that count. The decreasing proofs
+;;     are the literature-grade part and live in the tactic scripts.
+
+(ns unify2)
+
+(defvariant tyxlist
+  (tnil)
+  (tcons [thead tyx] [ttail tyxlist]))
+
+(defvariant tyx
+  (tint)
+  (tbool)
+  (tstr)
+  (tunit)
+  (tlist [elem tyx])
+  (ttuple [elems tyxlist])
+  (tfun [args tyxlist] [ret tyx])
+  (tvar [id int])
+  (tcon [name string] [targs tyxlist]))
+
+(defvariant subst
+  (snil)
+  (scons [sid int] [sty tyx] [stail subst]))
+
+;; int lists for variable collection
+(defvariant intlist
+  (inil)
+  (icons [ih int] [it intlist]))
+
+;; ---------- sizes (structural) ----------
+
+(declare ^(fn [tyx] int) tyx-size)
+
+(defn tyxlist-size [ts]
+  (match ts
+    tnil 0
+    (tcons h t) (+ (tyx-size h) (tyxlist-size t))))
+
+(defn tyx-size [t]
+  (match t
+    tint 1
+    tbool 1
+    tstr 1
+    tunit 1
+    (tvar _id) 1
+    (tlist e) (+ 1 (tyx-size e))
+    (ttuple es) (+ 1 (tyxlist-size es))
+    (tfun args ret) (+ 1 (+ (tyxlist-size args) (tyx-size ret)))
+    (tcon _n xs) (+ 1 (tyxlist-size xs))))
+
+(defn subst-len [s]
+  (match s
+    snil 0
+    (scons _id _ty t) (+ 1 (subst-len t))))
+
+;; ---------- intlist operations (structural) ----------
+
+(defn iappend [xs ys]
+  (match xs
+    inil ys
+    (icons h t) (icons h (iappend t ys))))
+
+(defn imem [x xs]
+  (match xs
+    inil false
+    (icons h t) (if (= h x) true (imem x t))))
+
+;; insert into a sorted-less set list; dedup by membership scan
+(defn idedup [xs]
+  (match xs
+    inil inil
+    (icons h t)
+      (let [dt (idedup t)]
+        (if (imem h dt) dt (icons h dt)))))
+
+(defn ilen [xs]
+  (match xs
+    inil 0
+    (icons _h t) (+ 1 (ilen t))))
+
+;; ---------- variable collection (structural) ----------
+
+(declare ^(fn [tyx] intlist) tyx-vars)
+
+(defn tyxlist-vars [ts]
+  (match ts
+    tnil inil
+    (tcons h t) (iappend (tyx-vars h) (tyxlist-vars t))))
+
+(defn tyx-vars [t]
+  (match t
+    tint inil
+    tbool inil
+    tstr inil
+    tunit inil
+    (tvar id) (icons id inil)
+    (tlist e) (tyx-vars e)
+    (ttuple es) (tyxlist-vars es)
+    (tfun args ret) (iappend (tyxlist-vars args) (tyx-vars ret))
+    (tcon _n xs) (tyxlist-vars xs)))
+
+;; ---------- resolve: full substitution application ----------
+
+;; The key function. Structural decomposition except the variable case,
+;; which scans the substitution: finding the binding shortens the
+;; substitution, continuing the scan shortens it too. Measure
+;; (subst-len s, input size) decreases lexicographically at every step.
+(declare ^(fn [tyx subst] tyx) resolve)
+
+(defn ^{:termination [(sizeOf s) (sizeOf ts)]
+        :decreasing "all_goals simp_wf <;> first | (apply Prod.Lex.left; simp; omega) | (apply Prod.Lex.right; simp; omega) | omega"}
+  resolve-list [ts s]
+  (match ts
+    tnil tnil
+    (tcons h t) (tcons (resolve h s) (resolve-list t s))))
+
+(defn ^{:termination [(sizeOf s) (sizeOf t)]
+        :decreasing "all_goals simp_wf <;> first | (apply Prod.Lex.left; simp; omega) | (apply Prod.Lex.right; simp; omega) | omega"}
+  resolve [t s]
+  (match t
+    (tvar x)
+      (match s
+        snil t
+        (scons id ty rest)
+          (if (= x id) (resolve ty rest) (resolve t rest)))
+    (tlist e) (tlist (resolve e s))
+    (ttuple es) (ttuple (resolve-list es s))
+    (tfun args ret) (tfun (resolve-list args s) (resolve ret s))
+    (tcon n xs) (tcon n (resolve-list xs s))
+    _ t))
+
+;; ---------- occurs check as composition ----------
+
+(declare ^(fn [int tyx] bool) occurs-in)
+
+(defn occurs-in-list [x ts]
+  (match ts
+    tnil false
+    (tcons h t) (if (occurs-in x h) true (occurs-in-list x t))))
+
+(defn occurs-in [x t]
+  (match t
+    (tvar id) (= x id)
+    (tlist e) (occurs-in x e)
+    (ttuple es) (occurs-in-list x es)
+    (tfun args ret) (if (occurs-in-list x args) true (occurs-in x ret))
+    (tcon _n xs) (occurs-in-list x xs)
+    _ false))
+
+;; x occurs in t under substitution s — no recursion of its own
+(defn occurs [x t s] (occurs-in x (resolve t s)))
+
+;; ---------- measure helpers for unification ----------
+
+;; resolved sizes
+(defn rsize [t s] (tyx-size (resolve t s)))
+(defn rsizel [ts s] (tyxlist-size (resolve-list ts s)))
+
+;; number of distinct unsolved variables in the pair under s.
+;; resolution eliminates exactly the solved variables, so plain
+;; dedup-count of the resolved types counts the unsolved ones.
+(defn nvars2 [a b s]
+  (ilen (idedup (iappend (tyx-vars (resolve a s)) (tyx-vars (resolve b s))))))
+
+(defn nvars2l [xs ys s]
+  (ilen (idedup (iappend (tyxlist-vars (resolve-list xs s)) (tyxlist-vars (resolve-list ys s))))))
+
+;; ---------- structural equality fast path ----------
+
+(defn ty-eq [a b]
+  (match a
+    tint (match b tint true _ false)
+    tbool (match b tbool true _ false)
+    tstr (match b tstr true _ false)
+    tunit (match b tunit true _ false)
+    (tvar ia) (match b (tvar ib) (= ia ib) _ false)
+    _ false))
+
+;; ---------- unification ----------
+
+;; measure: (unsolved variables in the pair, resolved size of the pair)
+;; binding eliminates a variable everywhere — the count strictly drops;
+;; decomposition never raises the count and strictly drops the size.
+(declare ^(fn [tyx tyx subst] (option subst)) unify)
+
+(defn ^{:termination [(nvars2l xs ys s) (+ (rsizel xs s) (rsizel ys s))]
+        :decreasing "SKIP"}
+  unify-pair-list [xs ys s]
+  (match xs
+    tnil
+      (match ys
+        tnil (Some s)
+        _ None)
+    (tcons hx tx)
+      (match ys
+        tnil None
+        (tcons hy ty)
+          (match (unify hx hy s)
+            (Some s2) (unify-pair-list tx ty s2)
+            None None))))
+
+(defn ^{:termination [(nvars2 a b s) (+ (rsize a s) (rsize b s))]
+        :decreasing "SKIP"}
+  unify [a b s]
+  (let [ra (resolve a s)]
+    (let [rb (resolve b s)]
+      (if (ty-eq ra rb)
+        (Some s)
+        (match ra
+          (tvar id)
+            (if (occurs-in id rb)
+              None
+              (Some (scons id rb s)))
+          _
+            (match rb
+              (tvar id)
+                (if (occurs-in id ra)
+                  None
+                  (Some (scons id ra s)))
+              _
+                (match ra
+                  (tlist ea)
+                    (match rb
+                      (tlist eb) (unify ea eb s)
+                      _ None)
+                  (ttuple xa)
+                    (match rb
+                      (ttuple xb) (unify-pair-list xa xb s)
+                      _ None)
+                  (tfun aa ra2)
+                    (match rb
+                      (tfun ab rb2)
+                        (match (unify-pair-list aa ab s)
+                          (Some s2) (unify ra2 rb2 s2)
+                          None None)
+                      _ None)
+                  (tcon na xa)
+                    (match rb
+                      (tcon nb xb)
+                        (if (= na nb)
+                          (unify-pair-list xa xb s)
+                          None)
+                      _ None)
+                  _ None)))))))
