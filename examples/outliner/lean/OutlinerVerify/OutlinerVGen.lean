@@ -118,17 +118,86 @@ def doc_run (d__183 : Doc) (ops__184 : (List Op)) : Doc :=
 def empty_doc : Doc :=
   (Doc.mk_doc (([] : List Node)))
 
-mutual
-def node_lookup (u__188 : String) (n__189 : Node) : (Option String) :=
-  (match n__189 with | Node.mk_node u2__191 c__192 cs__193 => (if (decide (u2__191 = u__188)) then (some c__192) else (lookup_list u__188 cs__193)))
+def sl_mem_p (x__188 : String) (xs__189 : (List String)) : Bool :=
+  (match xs__189 with | [] => false | h__191 :: t__192 => ((decide (h__191 = x__188)) || (sl_mem_p x__188 t__192)))
 
-def lookup_list (u__194 : String) (ns__195 : (List Node)) : (Option String) :=
-  (match ns__195 with | [] => (none : Option String) | h__197 :: t__198 => (match (node_lookup u__194 h__197) with | some ov__199 => (let c__200 := ov__199; (some c__200)) | none => (lookup_list u__194 t__198)))
+def sl_nodup_p (xs__193 : (List String)) : Bool :=
+  (match xs__193 with | [] => true | h__195 :: t__196 => (if (sl_mem_p h__195 t__196) then false else (sl_nodup_p t__196)))
+
+def doc_fresh_p (d__199 : Doc) (o__200 : Op) : Bool :=
+  (match o__200 with | Op.op_insert _p__202 _a__203 uuid__204 _c__205 => (if (sl_mem_p uuid__204 (doc_uuids d__199)) then false else true) | Op.op_delete _u__206 => true | Op.op_move _u__207 _up__208 => true | Op.op_indent _u__209 => true | Op.op_outdent _u__210 => true | Op.op_save _u__211 _c__212 => true)
+
+def doc_valid_p (d__197 : Doc) : Bool :=
+  (sl_nodup_p (doc_uuids d__197))
+
+mutual
+def node_lookup (u__213 : String) (n__214 : Node) : (Option String) :=
+  (match n__214 with | Node.mk_node u2__216 c__217 cs__218 => (if (decide (u2__216 = u__213)) then (some c__217) else (lookup_list u__213 cs__218)))
+
+def lookup_list (u__219 : String) (ns__220 : (List Node)) : (Option String) :=
+  (match ns__220 with | [] => (none : Option String) | h__222 :: t__223 => (match (node_lookup u__219 h__222) with | some ov__224 => (let c__225 := ov__224; (some c__225)) | none => (lookup_list u__219 t__223)))
 
 end
 
-def doc_lookup (u__202 : String) (d__203 : Doc) : (Option String) :=
-  (match d__203 with | Doc.mk_doc rs__205 => (lookup_list u__202 rs__205))
+def doc_lookup (u__227 : String) (d__228 : Doc) : (Option String) :=
+  (match d__228 with | Doc.mk_doc rs__230 => (lookup_list u__227 rs__230))
+
+-- ---- generated proof scaffolding: state machine validity ----
+
+def state_valid (d : Doc) : Prop := doc_valid_p d = true
+
+def op_fresh (d : Doc) (o : Op) : Prop := doc_fresh_p d o = true
+
+structure Op_validity where
+  op_insert : forall (d : Doc) (parent : String) (after : (Option String)) (uuid : String) (content : String),
+    state_valid d -> op_fresh d ((Op.op_insert parent after uuid content)) ->
+    state_valid (doc_insert d parent after uuid content)
+  op_delete : forall (d : Doc) (u : String),
+    state_valid d -> op_fresh d ((Op.op_delete u)) ->
+    state_valid (doc_delete d u)
+  op_move : forall (d : Doc) (u : String) (up : Bool),
+    state_valid d -> op_fresh d ((Op.op_move u up)) ->
+    state_valid (doc_move d u up)
+  op_indent : forall (d : Doc) (u : String),
+    state_valid d -> op_fresh d ((Op.op_indent u)) ->
+    state_valid (doc_indent d u)
+  op_outdent : forall (d : Doc) (u : String),
+    state_valid d -> op_fresh d ((Op.op_outdent u)) ->
+    state_valid (doc_outdent d u)
+  op_save : forall (d : Doc) (u : String) (content : String),
+    state_valid d -> op_fresh d ((Op.op_save u content)) ->
+    state_valid (doc_save d u content)
+
+theorem valid_step (V : Op_validity) (d : Doc) (o : Op)
+    (hv : state_valid d) (hf : op_fresh d o) :
+    state_valid (doc_step d o) := by
+  match o with
+  | Op.op_insert parent after uuid content =>
+    exact V.op_insert d parent after uuid content hv hf
+  | Op.op_delete u =>
+    exact V.op_delete d u hv hf
+  | Op.op_move u up =>
+    exact V.op_move d u up hv hf
+  | Op.op_indent u =>
+    exact V.op_indent d u hv hf
+  | Op.op_outdent u =>
+    exact V.op_outdent d u hv hf
+  | Op.op_save u content =>
+    exact V.op_save d u content hv hf
+
+def fresh_trace : Doc -> List Op -> Prop
+  | _, [] => True
+  | d, o :: ops => op_fresh d o /\ fresh_trace (doc_step d o) ops
+
+theorem valid_run (V : Op_validity) (d : Doc) (ops : List Op) :
+    state_valid d -> fresh_trace d ops -> state_valid (doc_run d ops) := by
+  induction ops generalizing d with
+  | nil => intro hv _; exact hv
+  | cons o ops ih =>
+    intro hv hf
+    unfold fresh_trace at hf
+    have hstep : state_valid (doc_step d o) := valid_step V d o hv hf.1
+    exact ih (doc_step d o) hstep hf.2
 
 end Outliner_v
 

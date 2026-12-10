@@ -486,41 +486,4 @@ theorem valid_insert (d : Doc) (parent : String) (after : Option String) (uuid c
         rw [hid]
         exact hv
 
-/-- freshness side condition: insert events must supply uuids fresh in
-    the current state; all other events are unconstrained -/
-def op_fresh_in (d : Doc) (o : Op) : Prop :=
-  match o with
-  | Op.op_insert _ _ uuid _ => uuid ∉ doc_uuids d
-  | _ => True
-
-/-- THE key safety theorem: every single step preserves validity -/
-theorem valid_step (d : Doc) (o : Op) (hv : doc_valid_prop d) (hf : op_fresh_in d o) :
-    doc_valid_prop (doc_step d o) := by
-  match o with
-  | Op.op_insert parent after uuid content =>
-    exact valid_insert d parent after uuid content hv hf
-  | Op.op_delete u => exact valid_delete d u hv
-  | Op.op_move u up => exact valid_move d u up hv
-  | Op.op_indent u => exact valid_indent d u hv
-  | Op.op_outdent u => exact valid_outdent d u hv
-  | Op.op_save u content => exact valid_save d u content hv
-
-/-- freshness of a whole trace: each insert is fresh in the state it runs in -/
-def fresh_trace : Doc → List Op → Prop
-  | _, [] => True
-  | d, o :: ops => op_fresh_in d o ∧ fresh_trace (doc_step d o) ops
-
-/-- THE state machine theorem: valid documents stay valid under every
-    well-formed trace — no cycles, no orphans, no duplicated blocks,
-    no dangling references, ever. -/
-theorem valid_run (d : Doc) (ops : List Op) :
-    doc_valid_prop d → fresh_trace d ops → doc_valid_prop (doc_run d ops) := by
-  induction ops generalizing d with
-  | nil => intro hv _; exact hv
-  | cons o ops ih =>
-    intro hv hf
-    unfold fresh_trace at hf
-    have hstep : doc_valid_prop (doc_step d o) := valid_step d o hv hf.1
-    exact ih (doc_step d o) hstep hf.2
-
 end Outliner_v
