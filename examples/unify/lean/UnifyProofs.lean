@@ -1378,4 +1378,132 @@ theorem rename_apply_no_keys (t : Tyx) (rs : Subst)
       exact Or.inr hx
     rw [ih2 hh2, ih1 hh1]
 
+/-- scan miss: a variable unbound in the substitution resolves to itself -/
+theorem resolve_unbound_self (x : Int) (σ : Subst) (h : bound_in x σ = false) :
+    resolve (Tyx.tvar x) σ = Tyx.tvar x := by
+  induction σ with
+  | snil => simp only [resolve]
+  | scons id ty rest ih =>
+      simp only [bound_in, Bool.or_eq_false_iff] at h
+      have hne : x ≠ id := by
+        intro hc
+        rw [hc] at h
+        simp at h
+      rw [resolve_tvar_skip x id ty rest hne]
+      exact ih h.2
+
+/-- a successful lookup witnesses key membership -/
+theorem lookup_some_bound (s : Subst) (k : Int) (v : Tyx)
+    (h : subst_lookup k s = some v) : bound_in k s = true := by
+  induction s with
+  | snil => nomatch h
+  | scons sid sty stail ih =>
+      simp only [subst_lookup] at h
+      split at h
+      · rename_i hd
+        have hks : k = sid := (of_decide_eq_true hd).symm
+        subst hks
+        simp [bound_in]
+      · simp only [bound_in]
+        rw [ih h]
+        simp
+
+/-- lookup failure means the key is absent -/
+theorem lookup_none_not_bound (s : Subst) (k : Int)
+    (h : subst_lookup k s = none) : bound_in k s = false := by
+  induction s with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [subst_lookup] at h
+      split at h
+      · nomatch h
+      · simp only [bound_in, Bool.or_eq_false_iff]
+        rename_i hd
+        have hne : k ≠ sid := by
+          intro hc
+          rw [hc] at hd
+          simp at hd
+        exact ⟨by simp [hne], ih h⟩
+
+/-- THE COMMUTATION KERNEL: resolution and renaming commute under
+    apartness.  A1: renaming keys are not bound in σ (they never scan-hit);
+    A2: renaming keys never occur in σ's range (scan outputs never mention
+    them).  Both conditions are necessary — without A2 the leak case
+    diverges. -/
+theorem resolve_rename_commute (rs σ : Subst) (t : Tyx)
+    (ha1 : ∀ k, bound_in k rs = true → bound_in k σ = false)
+    (ha2 : ∀ k, bound_in k rs = true → subst_refs k σ = false) :
+    resolve (rename_apply rs t) σ =
+    rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve t σ) := by
+  refine rename_apply.induct rs
+    (motive_1 := fun ts => resolve_list (rename_apply_list rs ts) σ =
+      rename_apply_list (map_vals (fun ty => resolve ty σ) rs) (resolve_list ts σ))
+    (motive_2 := fun t => resolve (rename_apply rs t) σ =
+      rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve t σ))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro x ov hlook
+    have hkey : bound_in x rs = true := lookup_some_bound rs x ov hlook
+    have hunb : bound_in x σ = false := ha1 x hkey
+    have hself : resolve (Tyx.tvar x) σ = Tyx.tvar x := resolve_unbound_self x σ hunb
+    simp only [rename_apply, hlook]
+    rw [hself]
+    simp only [rename_apply]
+    have hml : subst_lookup x (map_vals (fun ty => resolve ty σ) rs) =
+        some (resolve ov σ) := by
+      rw [map_vals_lookup, hlook]
+      rfl
+    rw [hml]
+  · intro x hlook
+    simp only [rename_apply, hlook]
+    symm
+    apply rename_apply_no_keys
+    intro v hv
+    rw [map_vals_lookup]
+    have hvars := vars_from (Tyx.tvar x) σ v hv
+    cases hkv : bound_in v rs with
+    | false =>
+        rw [not_bound_lookup_none rs v hkv]
+        rfl
+    | true =>
+        exfalso
+        cases hvars with
+        | inl hinput =>
+            simp only [occurs_in] at hinput
+            have hvx : v = x := of_decide_eq_true hinput
+            have hnb := lookup_none_not_bound rs x hlook
+            rw [← hvx] at hnb
+            rw [hnb] at hkv
+            simp at hkv
+        | inr hrange =>
+            have := ha2 v hkv
+            rw [hrange] at this
+            simp at this
+  · intro e ih
+    simp only [rename_apply, resolve]
+    rw [ih]
+  · intro es ih
+    simp only [rename_apply, resolve]
+    rw [ih]
+  · intro args ret iha ihr
+    simp only [rename_apply, resolve]
+    rw [iha, ihr]
+  · intro n xs ih
+    simp only [rename_apply, resolve]
+    rw [ih]
+  · intro t2 hvar hlist htuple hfun hcon
+    cases t2 with
+    | tint => simp only [rename_apply, resolve]
+    | tbool => simp only [rename_apply, resolve]
+    | tstr => simp only [rename_apply, resolve]
+    | tunit => simp only [rename_apply, resolve]
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · simp only [rename_apply_list, resolve_list]
+  · intro h2 t2 ih2 ih1
+    simp only [rename_apply_list, resolve_list]
+    rw [ih2, ih1]
+
 end Unify
