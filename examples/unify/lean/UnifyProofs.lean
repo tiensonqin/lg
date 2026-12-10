@@ -1506,4 +1506,61 @@ theorem resolve_rename_commute (rs σ : Subst) (t : Tyx)
     simp only [rename_apply_list, resolve_list]
     rw [ih2, ih1]
 
+/-- keys of a build_renaming substitution are members of the input
+    scheme-variable list — the bridge from freshness to apartness -/
+theorem build_renaming_keys (xs : List Int) (c k : Int) (rs : Subst) (rn : Int)
+    (h : build_renaming xs c = Renaming.mk_renaming rs rn)
+    (hk : bound_in k rs = true) :
+    mem_int k xs = true := by
+  induction xs generalizing c rs rn with
+  | nil =>
+      simp only [build_renaming] at h
+      injection h with hrs hrn
+      subst hrs
+      exact Bool.noConfusion hk
+  | cons h2 t2 ih =>
+      simp only [build_renaming] at h
+      cases hrec : build_renaming t2 (c + 1) with
+      | mk_renaming rs2 rn2 =>
+          rw [hrec] at h
+          injection h with hrs hrn
+          subst hrs
+          simp only [bound_in, Bool.or_eq_true_iff] at hk
+          simp only [mem_int, Bool.or_eq_true_iff]
+          cases hk with
+          | inl hkh =>
+              left
+              exact decide_eq_true (of_decide_eq_true hkh).symm
+          | inr hkt =>
+              right
+              exact ih (c + 1) rs2 rn2 hrec hkt
+
+/-- the assemble corollary: instantiation commutes with resolution.
+    When the scheme variables are apart from σ (unbound in it and absent
+    from its range), resolving the instantiated type equals resolving the
+    scheme body first and then applying the resolved renaming — the
+    connective tissue between the scheme layer and the unification layer. -/
+theorem instantiate_resolve_commute (svars : List Int) (body : Tyx) (counter : Int)
+    (itype : Tyx) (next : Int) (σ : Subst)
+    (h : instantiate (Scheme.mk_scheme svars body) counter = Inst_result.mk_inst itype next)
+    (ha1 : ∀ k, mem_int k svars = true → bound_in k σ = false)
+    (ha2 : ∀ k, mem_int k svars = true → subst_refs k σ = false) :
+    ∃ rs, build_renaming svars counter = Renaming.mk_renaming rs next ∧
+      itype = rename_apply rs body ∧
+      resolve itype σ =
+        rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve body σ) := by
+  cases hrec : build_renaming svars counter with
+  | mk_renaming rs rn =>
+      have hinst : instantiate (Scheme.mk_scheme svars body) counter =
+          Inst_result.mk_inst (rename_apply rs body) rn := by
+        simp only [instantiate, hrec]
+      rw [hinst] at h
+      cases h
+      refine ⟨rs, rfl, rfl, ?_⟩
+      apply resolve_rename_commute
+      · intro k hk
+        exact ha1 k (build_renaming_keys svars counter k rs next hrec hk)
+      · intro k hk
+        exact ha2 k (build_renaming_keys svars counter k rs next hrec hk)
+
 end Unify
