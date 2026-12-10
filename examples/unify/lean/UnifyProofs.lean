@@ -130,4 +130,64 @@ theorem ty_eq_sound (a b : Tyx) : ty_eq a b = true → a = b := by
     | (simp at h; subst h; rfl)
     | simp_all
 
+/-- chain extension: if a resolves to the unassigned variable id under s,
+    then appending the binding id ↦ ty at the bottom makes a resolve to
+    ty itself. The scan never reaches the appended binding until the
+    final variable, and intermediate chain steps are identical because
+    bottom insertion does not shift existing positions. -/
+theorem chain_ext (a : Tyx) (s : Subst) (id : Int) (ty : Tyx) :
+    resolve a s = Tyx.tvar id → resolve a (insert_bottom id ty s) = ty := by
+  refine resolve.induct
+    (motive1 := fun _ _ => True)
+    (motive2 := fun t s' => resolve t s' = Tyx.tvar id → resolve t (insert_bottom id ty s') = ty)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a s
+  · intro s'
+    trivial
+  · intro s' h t2 _ _
+    trivial
+  · intro x' hn
+    simp only [resolve] at hn
+    have hx : x' = id := Tyx.tvar.injEq x' id ▸ hn
+    subst hx
+    simp only [insert_bottom, resolve]
+    rw [resolve_sn]
+    simp
+  · intro x' sid sty stail hdec ih hn
+    simp only [resolve] at hn
+    rw [hdec] at hn
+    simp only [insert_bottom, resolve]
+    rw [hdec]
+    exact ih hn
+  · intro x' sid sty stail hdec ih hn
+    simp only [resolve] at hn
+    have hd : decide (x' = sid) = false := by
+      cases h2 : decide (x' = sid) <;> simp_all
+    rw [hd] at hn
+    simp only [insert_bottom, resolve]
+    rw [hd]
+    exact ih hn
+  · intro s' e ih hn
+    simp only [resolve] at hn
+    nomatch hn
+  · intro s' es ih hn
+    simp only [resolve] at hn
+    nomatch hn
+  · intro s' args ret iha ihr hn
+    simp only [resolve] at hn
+    nomatch hn
+  · intro s' n xs ih hn
+    simp only [resolve] at hn
+    nomatch hn
+  · intro t2 s' hvar hlist htuple hfun hcon hn
+    cases t2 with
+    | tint => simp only [resolve] at hn; nomatch hn
+    | tbool => simp only [resolve] at hn; nomatch hn
+    | tstr => simp only [resolve] at hn; nomatch hn
+    | tunit => simp only [resolve] at hn; nomatch hn
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
 end Unify
