@@ -3800,4 +3800,53 @@ theorem occurs_chain_image (x gv : Int) (t : Tyx) (s : Subst) :
     | tfun args ret => exact absurd rfl (hfun args ret)
     | tcon n xs => exact absurd rfl (hcon n xs)
 
+
+/-- quantified-variable absence over an environment -/
+def env_quant_absent (gv : Int) : Env → Prop
+  | Env.enil => True
+  | Env.econs _ (Scheme.mk_scheme svars _) etail =>
+      mem_int gv svars = false ∧ env_quant_absent gv etail
+
+/-- scheme-level chain exposure: if x is scheme-free and chains to gv,
+    then gv is scheme-free in the resolved scheme -/
+theorem scheme_chain_expose (x gv : Int) (svars : List Int) (body : Tyx) (s : Subst)
+    (hfree : mem_int x (scheme_free_vars (Scheme.mk_scheme svars body)) = true)
+    (hchain : resolve (Tyx.tvar x) s = Tyx.tvar gv)
+    (hgv : mem_int gv svars = false) :
+    mem_int gv (scheme_free_vars (Scheme.mk_scheme svars (resolve body s))) = true := by
+  have hf := (mem_scheme_free_vars x svars body).mp hfree
+  have hocc : occurs_in x body = true := occurs_of_mem_free_vars body x hf.1
+  have himg : occurs_in gv (resolve body s) = true :=
+    occurs_chain_image x gv body s hocc hchain
+  have hmem : mem_int gv (free_vars (resolve body s)) = true :=
+    mem_free_vars_of_occurs (resolve body s) gv himg
+  exact (mem_scheme_free_vars gv svars (resolve body s)).mpr ⟨hmem, hgv⟩
+
+/-- the crux of HM correctness: if an env-free variable chains to gv,
+    then gv is free in the resolved environment — so generalize, which
+    excludes exactly those, never quantifies a chained-to variable -/
+theorem env_chain_expose (x gv : Int) (e : Env) (s : Subst)
+    (hfree : mem_int x (env_free_vars e) = true)
+    (hchain : resolve (Tyx.tvar x) s = Tyx.tvar gv)
+    (hgv : env_quant_absent gv e) :
+    mem_int gv (env_free_vars (env_resolve e s)) = true := by
+  induction e with
+  | enil =>
+      simp only [env_free_vars, mem_int] at hfree
+      nomatch hfree
+  | econs ex sch etail ih =>
+      cases sch with
+      | mk_scheme svars body =>
+          rw [mem_env_free_vars_cons] at hfree
+          simp only [Bool.or_eq_true_iff] at hfree
+          simp only [env_quant_absent] at hgv
+          simp only [env_resolve, env_free_vars, mem_append_int, Bool.or_eq_true_iff]
+          cases hfree with
+          | inl hh =>
+              left
+              exact scheme_chain_expose x gv svars body s hh hchain hgv.1
+          | inr ht =>
+              right
+              exact ih ht hgv.2
+
 end Unify
