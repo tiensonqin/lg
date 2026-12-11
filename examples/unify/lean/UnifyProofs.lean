@@ -4220,4 +4220,28 @@ theorem occurs_resolve_source (t : Tyx) (s : Subst) (gv : Int) :
         obtain ⟨w, hw1, hw2⟩ := ih1 hh
         exact ⟨w, Or.inr hw1, hw2⟩
 
+/-- variables appearing in a resolved output inherit non-exposure: if every
+    variable of t is gv-exposure-free in s (triangular), then every variable
+    of the output is too.  output variables are unbound, so their resolution
+    is themselves — exposure would mean they ARE gv, contradicting the input
+    cleanliness through the source lemma. -/
+theorem resolve_output_var_no_exposure (t : Tyx) (s : Subst) (htri : triangular s) (z gv : Int)
+    (hz : occurs_in z (resolve t s) = true)
+    (hclean : ∀ w, occurs_in w t = true → occurs_in gv (resolve (Tyx.tvar w) s) = false) :
+    occurs_in gv (resolve (Tyx.tvar z) s) = false := by
+  have hub : bound_in z s = false := output_vars_unbound t s htri z hz
+  have hself : resolve (Tyx.tvar z) s = Tyx.tvar z := resolve_unbound_self z s hub
+  cases hexp : occurs_in gv (resolve (Tyx.tvar z) s) with
+  | true =>
+      exfalso
+      rw [hself] at hexp
+      simp only [occurs_in] at hexp
+      have hzgv : z = gv := (of_decide_eq_true hexp).symm
+      rw [hzgv] at hz
+      obtain ⟨w, hw1, hw2⟩ := occurs_resolve_source t s gv hz
+      rw [hclean w hw1] at hw2
+      nomatch hw2
+  | false =>
+      rfl
+
 end Unify
