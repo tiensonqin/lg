@@ -5605,7 +5605,59 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
                       rw [hwt] at ih2
                       nomatch ih2
   | eapp ef ea ihf iha =>
-      sorry
+      simp only [w_infer] at h
+      cases hrecf : w_infer e ef s c f with
+      | none =>
+          rw [hrecf] at h
+          nomatch h
+      | some wrf =>
+          rw [hrecf] at h
+          cases wrf with
+          | mk_wresult wtf wsf wcf =>
+              simp only [] at h
+              cases hreca : w_infer e ea wsf wcf f with
+              | none =>
+                  rw [hreca] at h
+                  nomatch h
+              | some wra =>
+                  rw [hreca] at h
+                  cases wra with
+                  | mk_wresult wta wsa wca =>
+                      simp only [] at h
+                      cases hu2 : unify wtf (Tyx.tfun [wta] (Tyx.tvar wca)) wsa f with
+                      | none =>
+                          rw [hu2] at h
+                          nomatch h
+                      | some fs2 =>
+                          rw [hu2] at h
+                          simp only [] at h
+                          injection h with hw
+                          injection hw with ht hs2 hc2
+                          subst ht
+                          subst hs2
+                          intro u hu1 hu2e hu3e
+                          have htri1 : triangular wsf :=
+                            w_infer_triangular _ _ _ _ _ _ _ _ htri hrecf
+                          obtain ⟨hlef, hwtfb, hwsfb⟩ :=
+                            w_infer_below e ef s c f wtf wsf wcf he hs hrecf
+                          have hu1f : u < wcf := by omega
+                          obtain ⟨hf1, hf2⟩ := ihf _ _ _ _ _ _ _ htri hs he hrecf u hu1 hu2e hu3e
+                          obtain ⟨hlea, hwtab, hwsab⟩ :=
+                            w_infer_below e ea wsf wcf f wta wsa wca
+                              (env_below_mono c wcf e he hlef) hwsfb hreca
+                          have htri2 : triangular wsa :=
+                            w_infer_triangular _ _ _ _ _ _ _ _ htri1 hreca
+                          obtain ⟨ha1, ha2⟩ := iha _ _ _ _ _ _ _ htri1 hwsfb
+                            (env_below_mono c wcf e he hlef) hreca u hu1f hu2e hf1
+                          refine ⟨?_, ?_⟩
+                          · sorry
+                          · cases hocc : occurs_in u (Tyx.tvar wca) with
+                            | false => rfl
+                            | true =>
+                                exfalso
+                                simp only [occurs_in] at hocc
+                                have huc : u = wca := of_decide_eq_true hocc
+                                omega
   | elet x2 bv bb ihl ihr =>
       sorry
 
