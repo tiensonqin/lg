@@ -3699,4 +3699,19 @@ theorem w_infer_prot (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int) 
               intro v hmem
               exact ihb2 _ _ _ _ _ _ _ htri1 hwsvb he2 hPnum1 hPsubst1 hPenv2 h v hmem
 
+
+/-- resolution outputs a bare variable only for variable inputs -/
+theorem resolve_bare_tvar (t : Tyx) (s : Subst) (gv : Int)
+    (h : resolve t s = Tyx.tvar gv) : ∃ x, t = Tyx.tvar x := by
+  cases t with
+  | tint => simp only [resolve] at h; nomatch h
+  | tbool => simp only [resolve] at h; nomatch h
+  | tstr => simp only [resolve] at h; nomatch h
+  | tunit => simp only [resolve] at h; nomatch h
+  | tvar x => exact ⟨x, rfl⟩
+  | tlist e => simp only [resolve] at h; nomatch h
+  | ttuple es => simp only [resolve] at h; nomatch h
+  | tfun a r => simp only [resolve] at h; nomatch h
+  | tcon n xs => simp only [resolve] at h; nomatch h
+
 end Unify
