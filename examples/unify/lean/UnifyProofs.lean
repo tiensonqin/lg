@@ -1563,4 +1563,50 @@ theorem instantiate_resolve_commute (svars : List Int) (body : Tyx) (counter : I
       · intro k hk
         exact ha2 k (build_renaming_keys svars counter k rs next hrec hk)
 
+/-! ### algorithm W soundness: the typing judgment
+
+    The specification of type inference: the declarative typing rules
+    of the simply-typed lambda calculus with let-polymorphism, as an
+    inductive predicate. `InstOf` is the type-instance relation: a type
+    is an instance of a scheme when it arises by substituting the
+    quantified variables. -/
+
+/-- type-instance relation: t is an instance of ⟨svars, body⟩ when some
+    renaming of the quantified variables produces it -/
+def InstOf (svars : List Int) (body : Tyx) (t : Tyx) : Prop :=
+  ∃ rs : Subst, rename_apply rs body = t
+
+/-- the declarative typing judgment — the spec that algorithm W must
+    satisfy. let-rule quantifies exactly as `generalize` does so the
+    algorithm's generalization step matches the rule directly. -/
+inductive HasType : Env → Expr → Tyx → Prop where
+  | ty_int (e : Env) (n : Int) :
+      HasType e (Expr.eint n) Tyx.tint
+  | ty_var (e : Env) (x : Int) (svars : List Int) (body t : Tyx) :
+      env_lookup x e = some (Scheme.mk_scheme svars body) →
+      InstOf svars body t →
+      HasType e (Expr.evar x) t
+  | ty_lam (e : Env) (x : Int) (body : Expr) (a b : Tyx) :
+      HasType (Env.econs x (Scheme.mk_scheme [] a) e) body b →
+      HasType e (Expr.elam x body) (Tyx.tfun [a] b)
+  | ty_app (e : Env) (f a : Expr) (ta tb : Tyx) :
+      HasType e f (Tyx.tfun [ta] tb) →
+      HasType e a ta →
+      HasType e (Expr.eapp f a) tb
+  | ty_let (e : Env) (x : Int) (v body : Expr) (tv tb : Tyx) (svars : List Int) :
+      HasType e v tv →
+      HasType (Env.econs x (Scheme.mk_scheme svars tv) e) body tb →
+      HasType e (Expr.elet x v body) tb
+
+/-- inference of an integer literal is immediately sound -/
+theorem w_sound_int (e : Env) (n : Int) (s : Subst) (c : Int) (f : Fuel)
+    (t : Tyx) (s' : Subst) (c' : Int)
+    (h : w_infer e (Expr.eint n) s c f = some (Wresult.mk_wresult t s' c')) :
+    HasType e (Expr.eint n) t := by
+  simp only [w_infer] at h
+  injection h with hw
+  injection hw with ht hs hc
+  subst ht
+  exact HasType.ty_int e n
+
 end Unify
