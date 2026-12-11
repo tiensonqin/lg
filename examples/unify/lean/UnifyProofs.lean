@@ -3849,4 +3849,87 @@ theorem env_chain_expose (x gv : Int) (e : Env) (s : Subst)
               right
               exact ih ht hgv.2
 
+
+
+
+/-- singleton resolution is trivial on types not mentioning the key -/
+theorem resolve_singleton_no_occur (x : Int) (v : Tyx) (t : Tyx)
+    (hocc : occurs_in x t = false) :
+    resolve t (Subst.scons x v Subst.snil) = t := by
+  refine free_vars.induct
+    (motive_1 := fun ts => occurs_in_list x ts = false →
+      resolve_list ts (Subst.scons x v Subst.snil) = ts)
+    (motive_2 := fun t2 => occurs_in x t2 = false →
+      resolve t2 (Subst.scons x v Subst.snil) = t2)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t hocc
+  · intro id hocc2
+    simp only [occurs_in] at hocc2
+    simp only [resolve]
+    cases h2 : decide (id = x) with
+    | true =>
+        exfalso
+        simp_all
+    | false =>
+        rfl
+  · intro e ih hocc2
+    simp only [occurs_in] at hocc2
+    simp only [resolve]
+    rw [ih hocc2]
+  · intro es ih hocc2
+    simp only [occurs_in] at hocc2
+    simp only [resolve]
+    rw [ih hocc2]
+  · intro args ret ih1 ih2 hocc2
+    simp only [occurs_in, Bool.or_eq_false_iff] at hocc2
+    simp only [resolve]
+    rw [ih1 hocc2.1, ih2 hocc2.2]
+  · intro n xs ih hocc2
+    simp only [occurs_in] at hocc2
+    simp only [resolve]
+    rw [ih hocc2]
+  · intro t2 hvar hlist htuple hfun hcon hocc2
+    cases t2 with
+    | tint => simp only [resolve]
+    | tbool => simp only [resolve]
+    | tstr => simp only [resolve]
+    | tunit => simp only [resolve]
+    | tvar x2 => exact absurd rfl (hvar x2)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro hocc2
+    simp only [resolve_list]
+  · intro h2 t2 ih2 ih1 hocc2
+    simp only [occurs_in_list, Bool.or_eq_false_iff] at hocc2
+    simp only [resolve_list]
+    rw [ih2 hocc2.1, ih1 hocc2.2]
+
+
+/-- chain characterization through bottom insertion: a bare-gv chain in the
+    extended substitution either pre-existed or the new binding is itself
+    bare-gv-valued — the closure step of the master invariant -/
+theorem chain_insert_bottom (u x gv : Int) (ty : Tyx) (s : Subst)
+    (h : resolve (Tyx.tvar u) (insert_bottom x ty s) = Tyx.tvar gv) :
+    resolve (Tyx.tvar u) s = Tyx.tvar gv ∨ ty = Tyx.tvar gv := by
+  rw [resolve_compose] at h
+  obtain ⟨w, hw⟩ := resolve_bare_tvar _ _ _ h
+  rw [hw] at h
+  cases hwx : decide (w = x) with
+  | true =>
+      right
+      simp only [resolve] at h
+      rw [hwx] at h
+      rw [show (if true = true then resolve ty Subst.snil else Tyx.tvar w) = resolve ty Subst.snil from rfl] at h
+      rw [resolve_sn] at h
+      exact h
+  | false =>
+      left
+      simp only [resolve] at h
+      rw [hwx] at h
+      rw [show (if false = true then resolve ty Subst.snil else Tyx.tvar w) = Tyx.tvar w from rfl] at h
+      injection h with hwgv
+      subst hwgv
+      exact hw
+
 end Unify
