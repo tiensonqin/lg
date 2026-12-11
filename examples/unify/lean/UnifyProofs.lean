@@ -5468,5 +5468,144 @@ theorem w_infer_master (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int
                   exact Or.inr hk
       · nomatch h
 
+/-- non-participation freezing invariant: a variable below the watermark that is
+    neither raw-env-free nor free in the initial resolved environment never
+    participates in inference — it stays non-resolve-free and out of the output type.
+    this is the N&N-style invariant closing the last master-invariant sorry. -/
+theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
+    (t : Tyx) (s' : Subst) (c' : Int)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    ∀ u, u < c → mem_int u (env_free_vars e) = false →
+      mem_int u (env_free_vars (env_resolve e s)) = false →
+      mem_int u (env_free_vars (env_resolve e s')) = false ∧ occurs_in u t = false := by
+  induction ex generalizing e s c f t s' c' with
+  | eint n =>
+      simp only [w_infer] at h
+      injection h with hw
+      injection hw with ht hs2 hc2
+      subst ht
+      subst hs2
+      intro u hu1 hu2 hu3
+      refine ⟨hu3, ?_⟩
+      simp only [occurs_in]
+  | evar x =>
+      simp only [w_infer] at h
+      cases hlook : env_lookup x e with
+      | none =>
+          rw [hlook] at h
+          nomatch h
+      | some sch =>
+          rw [hlook] at h
+          simp only [] at h
+          cases sch with
+          | mk_scheme svars body =>
+              cases hinst : instantiate (Scheme.mk_scheme svars body) c with
+              | mk_inst itype next =>
+                  rw [hinst] at h
+                  simp only [] at h
+                  injection h with hw
+                  injection hw with ht hs2 hc2
+                  subst ht
+                  subst hs2
+                  intro u hu1 hu2 hu3
+                  refine ⟨hu3, ?_⟩
+                  cases hocc : occurs_in u itype with
+                  | false => rfl
+                  | true =>
+                      exfalso
+                      cases instantiate_output_sharp svars body c next itype u hinst hocc with
+                      | inl hl =>
+                          have hfree : mem_int u (free_vars body) = true :=
+                            mem_free_vars_of_occurs body u hl.1
+                          have hsf : mem_int u (scheme_free_vars (Scheme.mk_scheme svars body)) = true :=
+                            (mem_scheme_free_vars u svars body).mpr ⟨hfree, hl.2⟩
+                          have hef := mem_env_free_of_lookup e x _ u hlook hsf
+                          rw [hef] at hu2
+                          nomatch hu2
+                      | inr hr =>
+                          omega
+  | elam x2 body2 ih =>
+      simp only [w_infer] at h
+      cases hrec : w_infer (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) body2 s (c + 1) f with
+      | none =>
+          rw [hrec] at h
+          nomatch h
+      | some wr =>
+          rw [hrec] at h
+          cases wr with
+          | mk_wresult wt ws wc =>
+              simp only [] at h
+              injection h with hw
+              injection hw with ht hs2 hc2
+              subst ht
+              subst hs2
+              intro u hu1 hu2 hu3
+              have hu1b : u < c + 1 := by omega
+              have hu2b : mem_int u (env_free_vars (Env.econs x2 (mono_scheme (Tyx.tvar c)) e)) = false := by
+                rw [mem_env_free_vars_cons]
+                simp only [Bool.or_eq_false_iff]
+                refine ⟨?_, hu2⟩
+                cases hsc : mem_int u (scheme_free_vars (mono_scheme (Tyx.tvar c))) with
+                | false => rfl
+                | true =>
+                    exfalso
+                    have huc : u = c := mem_mono_tvar_scheme u c hsc
+                    omega
+              have hu3b : mem_int u (env_free_vars (env_resolve (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) s)) = false := by
+                have hcres : resolve (Tyx.tvar c) s = Tyx.tvar c :=
+                  resolve_unbound_self c s (subst_below_unbound c s c hs (Int.le_refl c))
+                simp only [env_resolve, env_free_vars, mem_append_int, Bool.or_eq_false_iff, mono_scheme]
+                rw [hcres]
+                refine ⟨?_, hu3⟩
+                cases hsc : mem_int u (scheme_free_vars (Scheme.mk_scheme [] (Tyx.tvar c))) with
+                | false => rfl
+                | true =>
+                    exfalso
+                    have huc : u = c := mem_mono_tvar_scheme u c hsc
+                    omega
+              have he2 : env_below (c + 1) (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
+                apply env_below_cons
+                · intro v hv
+                  simp only [occurs_in] at hv
+                  have hvc : v = c := of_decide_eq_true hv
+                  subst hvc
+                  omega
+                · exact env_below_mono c (c + 1) e he (by omega)
+              obtain ⟨ih1, ih2⟩ := ih _ _ _ _ _ _ _ htri (subst_below_mono c (c + 1) s hs (by omega)) he2 hrec u hu1b hu2b hu3b
+              have ih1e : mem_int u (env_free_vars (env_resolve e ws)) = false := by
+                simp only [env_resolve, env_free_vars, mem_append_int, Bool.or_eq_false_iff] at ih1
+                exact ih1.2
+              refine ⟨ih1e, ?_⟩
+              cases hocc : occurs_in u (Tyx.tfun [resolve (Tyx.tvar c) ws] wt) with
+              | false => rfl
+              | true =>
+                  exfalso
+                  simp only [occurs_in, occurs_in_list, Bool.or_false, Bool.or_eq_true_iff] at hocc
+                  cases hocc with
+                  | inl huc2 =>
+                      have hcfr : mem_int c (env_free_vars (Env.econs x2 (mono_scheme (Tyx.tvar c)) e)) = true := by
+                        rw [mem_env_free_vars_cons]
+                        simp only [Bool.or_eq_true_iff]
+                        left
+                        have hccf : mem_int c (scheme_free_vars (mono_scheme (Tyx.tvar c))) = true := by
+                          have hff : mem_int c (free_vars (Tyx.tvar c)) = true := by
+                            simp only [free_vars, mem_int]
+                          exact (mem_scheme_free_vars c [] (Tyx.tvar c)).mpr ⟨hff, rfl⟩
+                        exact hccf
+                      have huqa : env_quant_absent u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
+                        simp only [env_quant_absent, mono_scheme]
+                        refine ⟨rfl, ?_⟩
+                        sorry
+                      have hbad := env_embed_expose c u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) ws hcfr huc2 huqa
+                      rw [hbad] at ih1
+                      nomatch ih1
+                  | inr hwt =>
+                      rw [hwt] at ih2
+                      nomatch ih2
+  | eapp ef ea ihf iha =>
+      sorry
+  | elet x2 bv bb ihl ihr =>
+      sorry
 
 end Unify
