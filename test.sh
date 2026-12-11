@@ -26,8 +26,9 @@ for src in test/*.lg test/*.cljc; do
   bin=".test-bin/$name"
   link_extra=""
   case "$name" in ffi*) [ -f .test-bin/ffi_stub.o ] && link_extra=".test-bin/ffi_stub.o";; esac
-  if ! "$LG" check "$src" -I lib >/dev/null 2>&1; then
+  if ! "$LG" check "$src" -I lib >".test-bin/$name.check.log" 2>&1; then
     echo "FAIL(check) $name"
+    head -5 ".test-bin/$name.check.log"
     fail=1; continue
   fi
   if [ "$name" = "mel" ] || [ "$name" = "melio" ]; then
@@ -86,8 +87,9 @@ done
 for name in hello features csv json jsonp util stopwatch eiodemo eioecho; do
   src="examples/$name.lg"
   [ -e "$src" ] || continue
-  if ! "$LG" build "$src" -I lib -I examples -o ".test-bin/ex_$name" >/dev/null 2>&1; then
+  if ! "$LG" build "$src" -I lib -I examples -o ".test-bin/ex_$name" >".test-bin/ex_$name.log" 2>&1; then
     echo "FAIL(example-build) $name"
+    head -8 ".test-bin/ex_$name.log"
     fail=1; continue
   fi
   # eioecho self-terminates (its client fiber exits the process); the
