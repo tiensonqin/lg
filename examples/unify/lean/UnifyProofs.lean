@@ -2730,4 +2730,259 @@ theorem w_sound (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
   | elet x bound bbody ihb ihb2 =>
       exact Bool.noConfusion hnl
 
+
+
+/-- refs over bottom insertion distribute -/
+theorem subst_refs_insert_bottom (v x : Int) (ty : Tyx) (s : Subst) :
+    subst_refs v (insert_bottom x ty s) = (occurs_in v ty || subst_refs v s) := by
+  induction s with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [insert_bottom, subst_refs, ih]
+      cases occurs_in v sty <;> cases occurs_in v ty <;> cases subst_refs v stail <;> rfl
+
+/-- keys over bottom insertion distribute -/
+theorem bound_in_insert_bottom (v x : Int) (ty : Tyx) (s : Subst) :
+    bound_in v (insert_bottom x ty s) = (decide (v = x) || bound_in v s) := by
+  induction s with
+  | snil =>
+      simp only [insert_bottom, bound_in]
+  | scons sid sty stail ih =>
+      simp only [insert_bottom, bound_in, ih]
+      cases decide (v = sid) <;> cases decide (v = x) <;> cases bound_in v stail <;> rfl
+
+/-- contrapositive of vars_from: absent variables stay absent through
+    resolution -/
+theorem vars_from_neg (t : Tyx) (s : Subst) (v : Int)
+    (ht : occurs_in v t = false) (hs : subst_refs v s = false) :
+    occurs_in v (resolve t s) = false := by
+  cases hocc : occurs_in v (resolve t s) with
+  | true =>
+      cases vars_from t s v hocc with
+      | inl h1 => rw [h1] at ht; nomatch ht
+      | inr h2 => rw [h2] at hs; nomatch hs
+  | false => rfl
+
+theorem vars_from_list_neg (ts : List Tyx) (s : Subst) (v : Int)
+    (ht : occurs_in_list v ts = false) (hs : subst_refs v s = false) :
+    occurs_in_list v (resolve_list ts s) = false := by
+  cases hocc : occurs_in_list v (resolve_list ts s) with
+  | true =>
+      cases vars_from_list ts s v hocc with
+      | inl h1 => rw [h1] at ht; nomatch ht
+      | inr h2 => rw [h2] at hs; nomatch hs
+  | false => rfl
+
+/-- occurs_in_list decomposes over cons -/
+theorem occurs_in_list_cons (v : Int) (t : Tyx) (ts : List Tyx) :
+    occurs_in_list v (t :: ts) = (occurs_in v t || occurs_in_list v ts) := rfl
+
+/-- absence in both sides of a resolved equation componentwise -/
+theorem occurs_resolve_tfun_neg (v : Int) (aa : List Tyx) (ra2 : Tyx) (s : Subst)
+    (h : occurs_in v (Tyx.tfun aa ra2) = false) :
+    occurs_in_list v aa = false ∧ occurs_in v ra2 = false := by
+  simp only [occurs_in, Bool.or_eq_false_iff] at h
+  exact h
+
+/-- resolution absence transports forward over extension -/
+theorem occurs_resolve_extends_neg (t : Tyx) (s s' : Subst) (hext : Extends s' s)
+    (htri : triangular s) (v : Int)
+    (h1 : occurs_in v (resolve t s) = false) (hrefs : subst_refs v s' = false) :
+    occurs_in v (resolve t s') = false := by
+  rw [reresolve t s s' hext htri]
+  exact vars_from_neg (resolve t s) s' v h1 hrefs
+
+theorem occurs_resolve_list_extends_neg (ts : List Tyx) (s s' : Subst) (hext : Extends s' s)
+    (htri : triangular s) (v : Int)
+    (h1 : occurs_in_list v (resolve_list ts s) = false) (hrefs : subst_refs v s' = false) :
+    occurs_in_list v (resolve_list ts s') = false := by
+  rw [reresolve_list ts s s' hext htri]
+  exact vars_from_list_neg (resolve_list ts s) s' v h1 hrefs
+
+/-- THE ABSENCE-PRESERVATION THEOREM: variables absent from the resolved
+    inputs and from the substitution stay completely absent through
+    unification — unification never invents variables.  This is the
+    engine of the protected-variable invariant for let-generalization. -/
+theorem unify_preserves_absent (f : Fuel) :
+    (∀ a b s s', triangular s → unify a b s f = some s' → ∀ v,
+      occurs_in v (resolve a s) = false → occurs_in v (resolve b s) = false →
+      bound_in v s = false → subst_refs v s = false →
+      bound_in v s' = false ∧ subst_refs v s' = false) ∧
+    (∀ xs ys s s', triangular s → unify_pair_list xs ys s f = some s' → ∀ v,
+      occurs_in_list v (resolve_list xs s) = false → occurs_in_list v (resolve_list ys s) = false →
+      bound_in v s = false → subst_refs v s = false →
+      bound_in v s' = false ∧ subst_refs v s' = false) := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' htri h v
+        simp only [unify] at h
+        nomatch h
+      · intro xs ys s s' htri h v
+        simp only [unify_pair_list] at h
+        nomatch h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' htri h v ha hb hbound hrefs
+        simp only [unify] at h
+        split at h
+        · rename_i heq
+          injection h with hs
+          subst hs
+          exact ⟨hbound, hrefs⟩
+        · split at h
+          · rename_i x bt hra
+            split at h
+            · nomatch h
+            · rename_i hocc
+              injection h with hs
+              subst hs
+              constructor
+              · rw [bound_in_insert_bottom, Bool.or_eq_false_iff]
+                refine ⟨?_, hbound⟩
+                have : occurs_in v (Tyx.tvar bt) = false := by rw [← hra]; exact ha
+                simp only [occurs_in] at this
+                exact this
+              · rw [subst_refs_insert_bottom, Bool.or_eq_false_iff]
+                exact ⟨hb, hrefs⟩
+          · rename_i hnotvar
+            split at h
+            · rename_i x bt hrb
+              split at h
+              · nomatch h
+              · rename_i hocc
+                injection h with hs
+                subst hs
+                constructor
+                · rw [bound_in_insert_bottom, Bool.or_eq_false_iff]
+                  refine ⟨?_, hbound⟩
+                  have : occurs_in v (Tyx.tvar bt) = false := by rw [← hrb]; exact hb
+                  simp only [occurs_in] at this
+                  exact this
+                · rw [subst_refs_insert_bottom, Bool.or_eq_false_iff]
+                  exact ⟨ha, hrefs⟩
+            · split at h
+              · rename_i ea hra
+                split at h
+                · rename_i eb hrb
+                  have hea : occurs_in v ea = false := by
+                    have : occurs_in v (Tyx.tlist ea) = false := by rw [← hra]; exact ha
+                    simp only [occurs_in] at this
+                    exact this
+                  have heb : occurs_in v eb = false := by
+                    have : occurs_in v (Tyx.tlist eb) = false := by rw [← hrb]; exact hb
+                    simp only [occurs_in] at this
+                    exact this
+                  have hea2 : occurs_in v (resolve ea s) = false :=
+                    vars_from_neg ea s v hea hrefs
+                  have heb2 : occurs_in v (resolve eb s) = false :=
+                    vars_from_neg eb s v heb hrefs
+                  exact ihu ea eb s s' htri h v hea2 heb2 hbound hrefs
+                · nomatch h
+              · rename_i xa hra
+                split at h
+                · rename_i xb hrb
+                  have hea : occurs_in_list v xa = false := by
+                    have : occurs_in v (Tyx.ttuple xa) = false := by rw [← hra]; exact ha
+                    simp only [occurs_in] at this
+                    exact this
+                  have heb : occurs_in_list v xb = false := by
+                    have : occurs_in v (Tyx.ttuple xb) = false := by rw [← hrb]; exact hb
+                    simp only [occurs_in] at this
+                    exact this
+                  have hea2 : occurs_in_list v (resolve_list xa s) = false :=
+                    vars_from_list_neg xa s v hea hrefs
+                  have heb2 : occurs_in_list v (resolve_list xb s) = false :=
+                    vars_from_list_neg xb s v heb hrefs
+                  exact ihp xa xb s s' htri h v hea2 heb2 hbound hrefs
+                · nomatch h
+              · rename_i aa ra2 hra
+                split at h
+                · rename_i ab rb2 hrb
+                  split at h
+                  · rename_i ov hpair
+                    have hnega : occurs_in_list v aa = false ∧ occurs_in v ra2 = false :=
+                      occurs_resolve_tfun_neg v aa ra2 s (by rw [← hra]; exact ha)
+                    have hnegb : occurs_in_list v ab = false ∧ occurs_in v rb2 = false :=
+                      occurs_resolve_tfun_neg v ab rb2 s (by rw [← hrb]; exact hb)
+                    have haa : occurs_in_list v (resolve_list aa s) = false :=
+                      vars_from_list_neg aa s v hnega.1 hrefs
+                    have hab : occurs_in_list v (resolve_list ab s) = false :=
+                      vars_from_list_neg ab s v hnegb.1 hrefs
+                    obtain ⟨hbo, hro⟩ := ihp aa ab s ov htri hpair v haa hab hbound hrefs
+                    have htri_ov : triangular ov := (unify_triangular fp).2 aa ab s ov htri hpair
+                    have hext_ov : Extends ov s := (unify_extends fp).2 aa ab s ov hpair
+                    have hra2 : occurs_in v (resolve ra2 ov) = false := by
+                      have hbase : occurs_in v (resolve ra2 s) = false :=
+                        vars_from_neg ra2 s v hnega.2 hrefs
+                      exact occurs_resolve_extends_neg ra2 s ov hext_ov htri v hbase hro
+                    have hrb2 : occurs_in v (resolve rb2 ov) = false := by
+                      have hbase : occurs_in v (resolve rb2 s) = false :=
+                        vars_from_neg rb2 s v hnegb.2 hrefs
+                      exact occurs_resolve_extends_neg rb2 s ov hext_ov htri v hbase hro
+                    exact ihu ra2 rb2 ov s' htri_ov h v hra2 hrb2 hbo hro
+                  · nomatch h
+                · nomatch h
+              · rename_i na xa hra
+                split at h
+                · rename_i nb xb hrb
+                  split at h
+                  · rename_i hnames
+                    have hea : occurs_in_list v xa = false := by
+                      have : occurs_in v (Tyx.tcon na xa) = false := by rw [← hra]; exact ha
+                      simp only [occurs_in] at this
+                      exact this
+                    have heb : occurs_in_list v xb = false := by
+                      have : occurs_in v (Tyx.tcon nb xb) = false := by rw [← hrb]; exact hb
+                      simp only [occurs_in] at this
+                      exact this
+                    have hea2 : occurs_in_list v (resolve_list xa s) = false :=
+                      vars_from_list_neg xa s v hea hrefs
+                    have heb2 : occurs_in_list v (resolve_list xb s) = false :=
+                      vars_from_list_neg xb s v heb hrefs
+                    exact ihp xa xb s s' htri h v hea2 heb2 hbound hrefs
+                  · nomatch h
+                · nomatch h
+              · nomatch h
+      · intro xs ys s s' htri h v ha hb hbound hrefs
+        cases xs with
+        | nil =>
+            simp only [unify_pair_list] at h
+            cases ys with
+            | nil =>
+                injection h with hs
+                subst hs
+                exact ⟨hbound, hrefs⟩
+            | cons y2 yt =>
+                nomatch h
+        | cons x2 xt =>
+            cases ys with
+            | nil =>
+                simp only [unify_pair_list] at h
+                nomatch h
+            | cons y2 yt =>
+                simp only [unify_pair_list] at h
+                split at h
+                · rename_i ov hpair
+                  have hax : occurs_in v (resolve x2 s) = false ∧
+                      occurs_in_list v (resolve_list xt s) = false := by
+                    have h1 := ha
+                    simp only [resolve_list, occurs_in_list, Bool.or_eq_false_iff] at h1
+                    exact h1
+                  have hby : occurs_in v (resolve y2 s) = false ∧
+                      occurs_in_list v (resolve_list yt s) = false := by
+                    have h1 := hb
+                    simp only [resolve_list, occurs_in_list, Bool.or_eq_false_iff] at h1
+                    exact h1
+                  obtain ⟨hbo, hro⟩ := ihu x2 y2 s ov htri hpair v hax.1 hby.1 hbound hrefs
+                  have htri_ov : triangular ov := (unify_triangular fp).1 x2 y2 s ov htri hpair
+                  have hext_ov : Extends ov s := (unify_extends fp).1 x2 y2 s ov hpair
+                  have haxt2 : occurs_in_list v (resolve_list xt ov) = false :=
+                    occurs_resolve_list_extends_neg xt s ov hext_ov htri v hax.2 hro
+                  have hbyt2 : occurs_in_list v (resolve_list yt ov) = false :=
+                    occurs_resolve_list_extends_neg yt s ov hext_ov htri v hby.2 hro
+                  exact ihp xt yt ov s' htri_ov h v haxt2 hbyt2 hbo hro
+                · nomatch h
+
 end Unify
