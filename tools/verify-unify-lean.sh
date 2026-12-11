@@ -4,15 +4,22 @@
 # The check is intentionally self-contained apart from the compiler binary:
 # regenerate UnifyGen.lean into a fresh temporary directory, compare it with
 # the checked-in snapshot byte-for-byte, then elaborate the fresh generated
-# file together with UnifyProofs.lean using the pinned Lean toolchain.
+# file together with the Algorithm W proofs using the pinned Lean toolchain.
 
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 LG="$ROOT/_build/default/bin/lg.exe"
 SRC="$ROOT/examples/unify/unify.lg"
-SNAPSHOT="$ROOT/examples/unify/lean/UnifyGen.lean"
-PROOFS="$ROOT/examples/unify/lean/UnifyProofs.lean"
+PROOF_DIR="$ROOT/examples/unify/lean"
+SNAPSHOT="$PROOF_DIR/UnifyGen.lean"
+PROOFS=(
+  "$PROOF_DIR/UnifyProofs.lean"
+  "$PROOF_DIR/UnifyCompleteness.lean"
+  "$PROOF_DIR/WCompleteness.lean"
+  "$PROOF_DIR/LetCover.lean"
+  "$PROOF_DIR/WPrincipal.lean"
+)
 TOOLCHAIN="leanprover/lean4:v4.37.0-rc2"
 
 fail() {
@@ -26,7 +33,9 @@ command -v elan >/dev/null 2>&1 \
   || fail "compiler binary missing; run: opam exec -- dune build bin/lg.exe"
 [ -f "$SRC" ] || fail "missing source: $SRC"
 [ -f "$SNAPSHOT" ] || fail "missing snapshot: $SNAPSHOT"
-[ -f "$PROOFS" ] || fail "missing proofs: $PROOFS"
+for proof in "${PROOFS[@]}"; do
+  [ -f "$proof" ] || fail "missing proofs: $proof"
+done
 
 if ! elan run "$TOOLCHAIN" lean --version >/dev/null 2>&1; then
   echo "verify-unify-lean: installing $TOOLCHAIN with elan"
@@ -51,18 +60,36 @@ if ! cmp -s "$SNAPSHOT" "$tmp/UnifyGen.lean"; then
   exit 1
 fi
 
-cat "$tmp/UnifyGen.lean" "$PROOFS" > "$tmp/UnifyVerify.lean"
+cat "$tmp/UnifyGen.lean" "${PROOFS[@]}" > "$tmp/UnifyVerify.lean"
 cat >> "$tmp/UnifyVerify.lean" <<'EOF'
 
 namespace Unify
 
 /- This expectation is exact: adding any admitted or otherwise nonstandard
-   axiom dependency to w_sound_full makes #guard_msgs fail elaboration. -/
+   axiom dependency to a checked theorem makes #guard_msgs fail elaboration. -/
 /--
 info: 'Unify.w_sound_full' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms w_sound_full
+
+/--
+info: 'Unify.w_infer_complete_hm' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms w_infer_complete_hm
+
+/--
+info: 'Unify.w_principal_closed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms w_principal_closed
+
+/--
+info: 'Unify.w_principal' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms w_principal
 
 end Unify
 EOF
@@ -89,4 +116,4 @@ if grep -E 'declaration uses .sorry.' "$tmp/lean.stdout" "$tmp/lean.stderr" >/de
   exit 1
 fi
 
-echo "verify-unify-lean: ok (snapshot reproduced; w_sound_full proved with standard axioms only)"
+echo "verify-unify-lean: ok (snapshot reproduced; soundness, completeness, and principal typing proved with standard axioms only)"
