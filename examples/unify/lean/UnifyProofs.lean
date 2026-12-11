@@ -4157,4 +4157,67 @@ theorem insert_bottom_no_new_exposure (u x gv : Int) (ty : Tyx) (s : Subst)
   | false =>
       rfl
 
+/-- exposure source: any gv occurring in a resolution output comes through
+    some variable of the input type — resolution is structural substitution,
+    so outputs expose only what input variables expose. -/
+theorem occurs_resolve_source (t : Tyx) (s : Subst) (gv : Int) :
+    occurs_in gv (resolve t s) = true →
+    ∃ w, occurs_in w t = true ∧ occurs_in gv (resolve (Tyx.tvar w) s) = true := by
+  refine free_vars.induct
+    (motive_1 := fun ts =>
+      occurs_in_list gv (resolve_list ts s) = true →
+      ∃ w, occurs_in_list w ts = true ∧ occurs_in gv (resolve (Tyx.tvar w) s) = true)
+    (motive_2 := fun t2 =>
+      occurs_in gv (resolve t2 s) = true →
+      ∃ w, occurs_in w t2 = true ∧ occurs_in gv (resolve (Tyx.tvar w) s) = true)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro id h
+    exact ⟨id, decide_eq_true rfl, h⟩
+  · intro e ih h
+    simp only [resolve, occurs_in] at h
+    obtain ⟨w, hw1, hw2⟩ := ih h
+    exact ⟨w, by simp only [occurs_in]; exact hw1, hw2⟩
+  · intro es ih h
+    simp only [resolve, occurs_in] at h
+    obtain ⟨w, hw1, hw2⟩ := ih h
+    exact ⟨w, by simp only [occurs_in]; exact hw1, hw2⟩
+  · intro args ret ih1 ih2 h
+    simp only [resolve, occurs_in, Bool.or_eq_true_iff] at h
+    simp only [occurs_in, Bool.or_eq_true_iff]
+    cases h with
+    | inl hh =>
+        obtain ⟨w, hw1, hw2⟩ := ih1 hh
+        exact ⟨w, Or.inl hw1, hw2⟩
+    | inr hh =>
+        obtain ⟨w, hw1, hw2⟩ := ih2 hh
+        exact ⟨w, Or.inr hw1, hw2⟩
+  · intro n xs ih h
+    simp only [resolve, occurs_in] at h
+    obtain ⟨w, hw1, hw2⟩ := ih h
+    exact ⟨w, by simp only [occurs_in]; exact hw1, hw2⟩
+  · intro t2 hvar hlist htuple hfun hcon h
+    cases t2 with
+    | tint => simp only [resolve, occurs_in] at h; nomatch h
+    | tbool => simp only [resolve, occurs_in] at h; nomatch h
+    | tstr => simp only [resolve, occurs_in] at h; nomatch h
+    | tunit => simp only [resolve, occurs_in] at h; nomatch h
+    | tvar x2 => exact absurd rfl (hvar x2)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro h
+    simp only [resolve_list, occurs_in_list] at h
+    nomatch h
+  · intro h2 t2 ih2 ih1 h
+    simp only [resolve_list, occurs_in_list, Bool.or_eq_true_iff] at h
+    simp only [occurs_in_list, Bool.or_eq_true_iff]
+    cases h with
+    | inl hh =>
+        obtain ⟨w, hw1, hw2⟩ := ih2 hh
+        exact ⟨w, Or.inl hw1, hw2⟩
+    | inr hh =>
+        obtain ⟨w, hw1, hw2⟩ := ih1 hh
+        exact ⟨w, Or.inr hw1, hw2⟩
+
 end Unify
