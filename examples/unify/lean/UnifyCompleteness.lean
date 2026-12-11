@@ -307,4 +307,210 @@ theorem unify_successful_output_unifies (f : Fuel) (a b : Tyx) (s s' : Subst)
     resolve a s' = resolve b s' :=
   (unify_sound f).1 a b s s' htri h
 
+
+/-- Convert unary generated fuel to a natural number. -/
+def fuel_to_nat : Fuel → Nat
+  | Fuel.fz => 0
+  | Fuel.fs fp => fuel_to_nat fp + 1
+
+/-- Build unary generated fuel from a natural number. -/
+def fuel_of_nat : Nat → Fuel
+  | 0 => Fuel.fz
+  | n + 1 => Fuel.fs (fuel_of_nat n)
+
+theorem fuel_to_nat_of_nat (n : Nat) : fuel_to_nat (fuel_of_nat n) = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [fuel_of_nat, fuel_to_nat, ih]
+
+/-- A variable inside an interpreted type has no greater size than the
+    interpreted type. The inequality is strict at every proper occurrence. -/
+theorem rename_size_of_occurs (theta : Subst) (x : Int) (t : Tyx)
+    (hocc : occurs_in x t = true) :
+    sizeOf (rename_apply theta (Tyx.tvar x)) ≤ sizeOf (rename_apply theta t) ∧
+      (t ≠ Tyx.tvar x → sizeOf (rename_apply theta (Tyx.tvar x)) < sizeOf (rename_apply theta t)) := by
+  refine free_vars.induct
+    (motive_1 := fun ts => occurs_in_list x ts = true →
+      sizeOf (rename_apply theta (Tyx.tvar x)) < sizeOf (rename_apply_list theta ts))
+    (motive_2 := fun t => occurs_in x t = true →
+      sizeOf (rename_apply theta (Tyx.tvar x)) ≤ sizeOf (rename_apply theta t) ∧
+        (t ≠ Tyx.tvar x → sizeOf (rename_apply theta (Tyx.tvar x)) < sizeOf (rename_apply theta t)))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t hocc
+  · intro y h
+    have hxy : x = y := of_decide_eq_true h
+    subst y
+    exact ⟨Nat.le_refl _, fun hne => absurd rfl hne⟩
+  · intro e ih h
+    have he := (ih h).1
+    simp [rename_apply] at *
+    omega
+  · intro es ih h
+    have hes := ih h
+    simp [rename_apply] at *
+    omega
+  · intro args ret iha ihr h
+    simp only [occurs_in, Bool.or_eq_true_iff] at h
+    simp only [rename_apply, Tyx.tfun.sizeOf_spec]
+    cases h with
+    | inl ha => have hsize := iha ha; simp only [rename_apply] at hsize; omega
+    | inr hr => have hsize := (ihr hr).1; simp only [rename_apply] at hsize; omega
+  · intro name args ih h
+    have hsize := ih h
+    simp only [rename_apply, Tyx.tcon.sizeOf_spec] at hsize ⊢
+    omega
+  · intro t hvar hlist htuple hfun hcon h
+    cases t with
+    | tint => nomatch h
+    | tbool => nomatch h
+    | tstr => nomatch h
+    | tunit => nomatch h
+    | tvar y => exact absurd rfl (hvar y)
+    | tlist y => exact absurd rfl (hlist y)
+    | ttuple ys => exact absurd rfl (htuple ys)
+    | tfun ys y => exact absurd rfl (hfun ys y)
+    | tcon n ys => exact absurd rfl (hcon n ys)
+  · intro h
+    nomatch h
+  · intro hd tl ihd ihtl h
+    simp only [occurs_in_list, Bool.or_eq_true_iff] at h
+    simp only [rename_apply_list, List.cons.sizeOf_spec]
+    cases h with
+    | inl hh => have hsize := (ihd hh).1; omega
+    | inr ht => have hsize := ihtl ht; omega
+
+private theorem occurs_check_of_solution (theta : Subst) (x : Int) (t : Tyx)
+    (hne : t ≠ Tyx.tvar x)
+    (hsol : rename_apply theta (Tyx.tvar x) = rename_apply theta t) :
+    occurs_in x t = false := by
+  cases h : occurs_in x t with
+  | false => rfl
+  | true =>
+      have hsize := (rename_size_of_occurs theta x t h).2 hne
+      rw [hsol] at hsize
+      omega
+
+private theorem unify_adequate_fuel (n : Nat) :
+    (∀ a b s theta, sem_compatible theta s → sem_solution theta a b →
+      sizeOf (rename_apply theta a) < n → ∃ s', unify a b s (fuel_of_nat n) = some s') ∧
+    (∀ xs ys s theta, sem_compatible theta s →
+      rename_apply_list theta xs = rename_apply_list theta ys →
+      sizeOf (rename_apply_list theta xs) < n →
+      ∃ s', unify_pair_list xs ys s (fuel_of_nat n) = some s') := by
+  induction n with
+  | zero =>
+      constructor <;> (intro _ _ _ _ _ _ hsize; omega)
+  | succ n ih =>
+      obtain ⟨ih_type, ih_list⟩ := ih
+      constructor
+      · intro a b s theta hcompatible hsol hsize
+        have hresolve := sem_resolve_eq_of_raw theta s hcompatible a b hsol
+        by_cases hfast : ty_eq (resolve a s) (resolve b s) = true
+        · exact ⟨s, by simp only [fuel_of_nat, unify, hfast, ite_true]⟩
+        have hfast' : ty_eq (resolve a s) (resolve b s) = false := by
+          cases heq : ty_eq (resolve a s) (resolve b s) with
+          | false => rfl
+          | true => exact absurd heq hfast
+        have solve_left (v : Int) (hv : resolve a s = Tyx.tvar v) :
+            ∃ s', unify a b s (fuel_of_nat (n + 1)) = some s' := by
+          have hne : resolve b s ≠ Tyx.tvar v := by
+            intro h
+            rw [hv, h] at hfast'
+            simp [ty_eq] at hfast'
+          have hsolv := hresolve
+          rw [hv] at hsolv
+          refine ⟨insert_bottom v (resolve b s) s, ?_⟩
+          simp only [fuel_of_nat, unify, hfast', Bool.false_eq_true, ite_false]
+          simp only [hv, occurs_check_of_solution theta v (resolve b s) hne hsolv,
+            Bool.false_eq_true, ite_false]
+        have solve_right (v : Int) (hv : resolve b s = Tyx.tvar v)
+            (hnotvar : ∀ x, resolve a s ≠ Tyx.tvar x) :
+            ∃ s', unify a b s (fuel_of_nat (n + 1)) = some s' := by
+          have hsolv := hresolve.symm
+          rw [hv] at hsolv
+          have hocc := occurs_check_of_solution theta v (resolve a s) (hnotvar v) hsolv
+          refine ⟨insert_bottom v (resolve a s) s, ?_⟩
+          simp only [fuel_of_nat, unify, hfast', Bool.false_eq_true, ite_false, hv]
+          cases ha : resolve a s
+          all_goals first
+            | solve | exact False.elim (hnotvar _ ha)
+            | (simp only [ha] at hocc; simp only [hocc, ty_eq, Bool.false_eq_true, ite_false])
+        have hsize' : sizeOf (rename_apply theta (resolve a s)) < n + 1 := by
+          rwa [rename_apply_resolve_of_compatible theta s hcompatible a]
+        cases ha : resolve a s <;> cases hb : resolve b s
+        all_goals first
+          | solve | exact solve_left _ ha
+          | solve | exact solve_right _ hb (by intro x hx; rw [ha] at hx; cases hx)
+          | skip
+        all_goals simp only [ha, hb, rename_apply] at hresolve hsize'
+        all_goals first
+          | solve | (exfalso; exact Tyx.noConfusion hresolve)
+          | solve | (exfalso; rw [ha, hb] at hfast'; simp [ty_eq] at hfast')
+          | skip
+        case tlist.tlist left right =>
+          injection hresolve with hbody
+          have hsize_inner : sizeOf (rename_apply theta left) < n := by simp at hsize'; omega
+          obtain ⟨out, hout⟩ := ih_type left right s theta hcompatible hbody hsize_inner
+          exact ⟨out, by simp only [unify, fuel_of_nat, hfast', Bool.false_eq_true, ite_false]; simp only [ha, hb, hout]⟩
+        case ttuple.ttuple left right =>
+          injection hresolve with hbody
+          have hsize_inner : sizeOf (rename_apply_list theta left) < n := by simp at hsize'; omega
+          obtain ⟨out, hout⟩ := ih_list left right s theta hcompatible hbody hsize_inner
+          exact ⟨out, by simp only [unify, fuel_of_nat, hfast', Bool.false_eq_true, ite_false]; simp only [ha, hb, hout]⟩
+        case tfun.tfun args1 ret1 args2 ret2 =>
+          injection hresolve with hargs hret
+          simp at hsize'
+          obtain ⟨mid, hmid⟩ := ih_list args1 args2 s theta hcompatible hargs (by omega)
+          have hcmid := (unify_preserves_sem_compatible (fuel_of_nat n)).2 args1 args2 s mid hmid
+            theta hcompatible (sem_resolve_list_eq_of_raw theta s hcompatible args1 args2 hargs)
+          obtain ⟨out, hout⟩ := ih_type ret1 ret2 mid theta hcmid hret (by omega)
+          exact ⟨out, by simp only [unify, fuel_of_nat, hfast', Bool.false_eq_true, ite_false]; simp only [ha, hb, hmid, hout]⟩
+        case tcon.tcon name1 args1 name2 args2 =>
+          injection hresolve with hname hargs
+          subst name2
+          simp at hsize'
+          obtain ⟨out, hout⟩ := ih_list args1 args2 s theta hcompatible hargs (by omega)
+          exact ⟨out, by
+            simp only [unify, fuel_of_nat, hfast', Bool.false_eq_true, ite_false]
+            simp [ha, hb, decide_eq_true rfl, ite_true, hout]⟩
+      · intro xs ys s theta hcompatible heq hsize
+        cases xs with
+        | nil =>
+            cases ys with
+            | nil => exact ⟨s, rfl⟩
+            | cons y ys => simp only [rename_apply_list] at heq; nomatch heq
+        | cons x xs =>
+            cases ys with
+            | nil => simp only [rename_apply_list, List.cons_ne_nil] at heq
+            | cons y ys =>
+                simp only [rename_apply_list] at heq
+                injection heq with hhead htail
+                simp only [rename_apply_list, List.cons.sizeOf_spec] at hsize
+                obtain ⟨mid, hmid⟩ := ih_type x y s theta hcompatible hhead (by omega)
+                have hcmid := (unify_preserves_sem_compatible (fuel_of_nat n)).1 x y s mid hmid
+                  theta hcompatible (sem_resolve_eq_of_raw theta s hcompatible x y hhead)
+                obtain ⟨out, hout⟩ := ih_list xs ys mid theta hcmid htail (by omega)
+                exact ⟨out, by simp only [unify_pair_list, fuel_of_nat, hmid, hout]⟩
+
+/-- Every solvable pair succeeds with enough unification fuel. -/
+theorem unify_succeeds_with_fuel (a b : Tyx) (s theta : Subst)
+    (hcomp : sem_compatible theta s) (hsol : sem_solution theta a b) :
+    ∀ n, sizeOf (rename_apply theta a) < n →
+      ∃ s', unify a b s (fuel_of_nat n) = some s' :=
+  fun n hsize => (unify_adequate_fuel n).1 a b s theta hcomp hsol hsize
+
+/-- Existential-fuel form of sufficient-fuel completeness for unification. -/
+theorem unify_succeeds_exists_fuel (a b : Tyx) (s theta : Subst)
+    (hcomp : sem_compatible theta s) (hsol : sem_solution theta a b) :
+    ∃ f : Fuel, ∃ s' : Subst, unify a b s f = some s' := by
+  obtain ⟨s', hs⟩ := unify_succeeds_with_fuel a b s theta hcomp hsol
+    (sizeOf (rename_apply theta a) + 1) (Nat.lt_succ_self _)
+  exact ⟨fuel_of_nat (sizeOf (rename_apply theta a) + 1), s', hs⟩
+
+/-- Empty-state sufficient-fuel completeness: every finite single-pass
+    solution is realized by some generated fuel bound. -/
+theorem unify_succeeds_exists_fuel_sn (a b : Tyx) (theta : Subst)
+    (hsol : sem_solution theta a b) :
+    ∃ f : Fuel, ∃ s' : Subst, unify a b Subst.snil f = some s' :=
+  unify_succeeds_exists_fuel a b Subst.snil theta (sem_compatible_sn theta) hsol
+
 end Unify
