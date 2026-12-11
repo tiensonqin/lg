@@ -5591,6 +5591,7 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
                         have hccf : mem_int c (scheme_free_vars (mono_scheme (Tyx.tvar c))) = true := by
                           have hff : mem_int c (free_vars (Tyx.tvar c)) = true := by
                             simp only [free_vars, mem_int]
+                            rfl
                           exact (mem_scheme_free_vars c [] (Tyx.tvar c)).mpr ⟨hff, rfl⟩
                         exact hccf
                       have huqa : env_quant_absent u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
