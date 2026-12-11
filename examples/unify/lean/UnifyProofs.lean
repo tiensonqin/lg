@@ -1574,7 +1574,8 @@ theorem instantiate_resolve_commute (svars : List Int) (body : Tyx) (counter : I
 /-- type-instance relation: t is an instance of ⟨svars, body⟩ when some
     renaming of the quantified variables produces it -/
 def InstOf (svars : List Int) (body : Tyx) (t : Tyx) : Prop :=
-  ∃ rs : Subst, rename_apply rs body = t
+  ∃ rs : Subst, (∀ k, bound_in k rs = true → mem_int k svars = true) ∧
+    rename_apply rs body = t
 
 /-- the declarative typing judgment — the spec that algorithm W must
     satisfy. let-rule quantifies exactly as `generalize` does so the
@@ -2177,5 +2178,171 @@ theorem w_infer_below (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
             have hih2 := ihb2 _ _ wcv _ _ _ _ he' hwsv h
             exact ⟨Int.le_trans hleb hih2.1, hih2.2.1, hih2.2.2⟩
       · nomatch h
+
+
+/-! ### substitution invariance of typing
+
+    the mega-lemma: typing is closed under substitution.  the var case
+    is exactly the commutation kernel — the instance witness composes
+    with the substitution.  the apartness needed (scheme variables avoid
+    the substitution) is carried as an explicit environment hypothesis;
+    in the algorithm-W application it is the protected-variable invariant
+    that the counter discipline maintains. -/
+
+/-- a variable strictly below c cannot be a key of a below-c
+    substitution; a variable at or above c cannot be referenced either —
+    the numeric separation that derives apartness from boundedness -/
+theorem not_bound_of_below (c k : Int) (σ : Subst)
+    (hs : subst_below c σ) (hk : c ≤ k) :
+    bound_in k σ = false := by
+  induction σ with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [subst_below] at hs
+      simp only [bound_in, Bool.or_eq_false_iff]
+      constructor
+      · have : k ≠ sid := by omega
+        simp [this]
+      · exact ih hs.2.2
+
+theorem not_refs_of_below (c k : Int) (σ : Subst)
+    (hs : subst_below c σ) (hk : c ≤ k) :
+    subst_refs k σ = false := by
+  induction σ with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [subst_below] at hs
+      simp only [subst_refs, Bool.or_eq_false_iff]
+      constructor
+      · cases hocc : occurs_in k sty with
+        | false => rfl
+        | true =>
+            exfalso
+            have := hs.2.1 k hocc
+            omega
+      · exact ih hs.2.2
+
+
+/-- lookup commutes with env_resolve: the resolved environment has the
+    same keys, with scheme bodies resolved -/
+theorem env_lookup_resolve (x : Int) (e : Env) (σ : Subst) (svars : List Int) (body : Tyx)
+    (h : env_lookup x e = some (Scheme.mk_scheme svars body)) :
+    env_lookup x (env_resolve e σ) = some (Scheme.mk_scheme svars (resolve body σ)) := by
+  induction e with
+  | enil => nomatch h
+  | econs ex esch etail ih =>
+      simp only [env_lookup] at h
+      split at h
+      · rename_i hd
+        injection h with hsch
+        subst hsch
+        simp only [env_resolve, env_lookup]
+        split
+        · rfl
+        · rename_i hd2
+          exfalso
+          exact hd2 hd
+      · rename_i hd
+        cases esch with
+        | mk_scheme sv2 b2 =>
+            have h2 := ih h
+            simp only [env_resolve, env_lookup]
+            split
+            · rename_i hd3
+              exfalso
+              exact hd hd3
+            · exact h2
+
+/-- map_vals preserves keys: the key membership is unchanged -/
+theorem map_vals_bound (f : Tyx → Tyx) (rs : Subst) (k : Int) :
+    bound_in k (map_vals f rs) = bound_in k rs := by
+  induction rs with
+  | snil => rfl
+  | scons sid sty stail ih =>
+      simp only [map_vals, bound_in, ih]
+
+
+/-- expression contains no let — the lambda fragment.  derivations of
+    let-free expressions cannot use the let rule, making substitution
+    invariance fully provable for the fragment -/
+def no_elet : Expr → Bool
+  | Expr.eint _ => true
+  | Expr.evar _ => true
+  | Expr.elam _ body => no_elet body
+  | Expr.eapp f a => no_elet f && no_elet a
+  | Expr.elet _ _ _ => false
+
+/-- the let rule never appears in a let-free derivation: the conclusion
+    expression shape contradicts the fragment hypothesis -/
+theorem no_elet_lam_body (x : Int) (body : Expr) :
+    no_elet (Expr.elam x body) = true → no_elet body = true := by
+  simp only [no_elet]; intro h; exact h
+
+theorem no_elet_app_left (f a : Expr) :
+    no_elet (Expr.eapp f a) = true → no_elet f = true := by
+  simp only [no_elet]
+  intro h
+  exact Bool.and_eq_true_iff.mp h |>.1
+
+theorem no_elet_app_right (f a : Expr) :
+    no_elet (Expr.eapp f a) = true → no_elet a = true := by
+  simp only [no_elet]
+  intro h
+  exact Bool.and_eq_true_iff.mp h |>.2
+
+/-- SUBSTITUTION INVARIANCE (apartness form): typing is closed under
+    triangular substitution whenever every quantified variable of every
+    environment scheme is apart from the substitution — never bound in
+    it and never referenced in its range.  the var case is exactly the
+    commutation kernel. -/
+theorem has_type_subst (σ : Subst) :
+    ∀ {e : Env} {ex : Expr} {t : Tyx}, HasType e ex t → no_elet ex = true → triangular σ →
+    (∀ x svars body, env_lookup x e = some (Scheme.mk_scheme svars body) →
+      ∀ k, mem_int k svars = true → bound_in k σ = false ∧ subst_refs k σ = false) →
+    HasType (env_resolve e σ) ex (resolve t σ) := by
+  intro e ex t ht
+  induction ht with
+  | ty_int e2 n =>
+      intro hnl htri hapart
+      simp only [resolve]
+      exact HasType.ty_int _ _
+  | ty_var e2 x svars body t2 hlook hinst =>
+      intro hnl htri hapart
+      obtain ⟨rs, hkeys, hren⟩ := hinst
+      have hlook2 := env_lookup_resolve x e2 σ svars body hlook
+      have hrw : resolve t2 σ = rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve body σ) := by
+        rw [← hren]
+        exact resolve_rename_commute rs σ body
+          (fun k hk => (hapart x svars body hlook k (hkeys k hk)).1)
+          (fun k hk => (hapart x svars body hlook k (hkeys k hk)).2)
+      rw [hrw]
+      apply HasType.ty_var _ _ svars (resolve body σ) _ hlook2
+      exact ⟨map_vals (fun ty => resolve ty σ) rs,
+        (fun k hk => hkeys k (by rw [map_vals_bound] at hk; exact hk)), rfl⟩
+  | ty_lam e2 x body a b hh ih =>
+      intro hnl htri hapart
+      simp only [resolve, resolve_list]
+      apply HasType.ty_lam
+      apply ih (no_elet_lam_body x body hnl) htri
+      intro x2 svars body2 hlook2 k hk
+      simp only [env_lookup] at hlook2
+      split at hlook2
+      · rename_i hd
+        injection hlook2 with hsch
+        injection hsch with hsv hb2
+        subst hsv
+        exact Bool.noConfusion hk
+      · exact hapart x2 svars body2 hlook2 k hk
+  | ty_app e2 f2 a2 ta tb hf2 ha2 ihf iha =>
+      intro hnl htri hapart
+      have hfun : resolve (Tyx.tfun [ta] tb) σ = Tyx.tfun [resolve ta σ] (resolve tb σ) := by
+        simp only [resolve, resolve_list]
+      have h1 := ihf (no_elet_app_left f2 a2 hnl) htri hapart
+      rw [hfun] at h1
+      exact HasType.ty_app _ _ _ (resolve ta σ) (resolve tb σ)
+        h1 (iha (no_elet_app_right f2 a2 hnl) htri hapart)
+  | ty_let e2 x v body tv tb svars hv2 hb2 ihv ihb =>
+      intro hnl htri hapart
+      exact Bool.noConfusion hnl
 
 end Unify
