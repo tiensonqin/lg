@@ -4577,4 +4577,120 @@ theorem instantiate_resolve_commute_refined (svars : List Int) (body : Tyx) (cou
         | false =>
             exact ha2 v hv hv2 k hmemk
 
+/-- scheme apartness for the refined commutation: quantified keys are
+    unbound in σ, and non-quantified body variables never expose keys
+    through resolution.  this is the exact application condition of
+    resolve_rename_commute_refined. -/
+def scheme_apart (σ : Subst) (svars : List Int) (body : Tyx) : Prop :=
+  (∀ k, mem_int k svars = true → bound_in k σ = false) ∧
+  (∀ v, occurs_in v body = true → mem_int v svars = false →
+    ∀ k, mem_int k svars = true → occurs_in k (resolve (Tyx.tvar v) σ) = false)
+
+/-- apartness-annotated typing judgment: the declarative rules with the
+    commutation side conditions embedded at instantiation and
+    generalization nodes.  substitution invariance for the full language
+    (including let) is proven for annotated derivations; annotations are
+    erased in the final statement. -/
+inductive HasTypeA (σ : Subst) : Env → Expr → Tyx → Prop where
+  | ta_int (e : Env) (n : Int) :
+      HasTypeA σ e (Expr.eint n) Tyx.tint
+  | ta_var (e : Env) (x : Int) (svars : List Int) (body t : Tyx) :
+      env_lookup x e = some (Scheme.mk_scheme svars body) →
+      InstOf svars body t →
+      scheme_apart σ svars body →
+      HasTypeA σ e (Expr.evar x) t
+  | ta_lam (e : Env) (x : Int) (body : Expr) (a b : Tyx) :
+      HasTypeA σ (Env.econs x (Scheme.mk_scheme [] a) e) body b →
+      HasTypeA σ e (Expr.elam x body) (Tyx.tfun [a] b)
+  | ta_app (e : Env) (f a : Expr) (ta tb : Tyx) :
+      HasTypeA σ e f (Tyx.tfun [ta] tb) →
+      HasTypeA σ e a ta →
+      HasTypeA σ e (Expr.eapp f a) tb
+  | ta_let (e : Env) (x : Int) (v body : Expr) (tv tb : Tyx) (svars : List Int) :
+      HasTypeA σ e v tv →
+      HasTypeA σ (Env.econs x (Scheme.mk_scheme svars tv) e) body tb →
+      scheme_apart σ svars tv →
+      HasTypeA σ e (Expr.elet x v body) tb
+
+/-- annotation erasure: annotated derivations are ordinary derivations -/
+theorem hasTypeA_erases (σ : Subst) :
+    ∀ {e : Env} {ex : Expr} {t : Tyx}, HasTypeA σ e ex t → HasType e ex t := by
+  intro e ex t h
+  induction h with
+  | ta_int e2 n => exact HasType.ty_int e2 n
+  | ta_var e2 x svars body t2 hlook hinst _ => exact HasType.ty_var e2 x svars body t2 hlook hinst
+  | ta_lam e2 x body a b hh ih => exact HasType.ty_lam e2 x body a b ih
+  | ta_app e2 f a ta tb hf ha ihf iha => exact HasType.ty_app e2 f a ta tb ihf iha
+  | ta_let e2 x v body tv tb svars hv hb _ ihv ihb =>
+      exact HasType.ty_let e2 x v body tv tb svars ihv ihb
+
+/-- apartness of the monomorphic scheme introduced at lambda binders is
+    vacuous — there are no quantified keys -/
+theorem mono_scheme_apart (σ : Subst) (a : Tyx) : scheme_apart σ [] a := by
+  constructor
+  · intro k hk
+    exact Bool.noConfusion hk
+  · intro v hv hv2 k hk
+    exact Bool.noConfusion hk
+
+/-- THE STRONG SUBSTITUTION INVARIANCE — full language including let.
+    annotation supplies apartness exactly where instantiation needs it;
+    the let case re-annotates through the embedded scheme_apart. -/
+theorem has_type_subst_strong (σ : Subst) :
+    ∀ {e : Env} {ex : Expr} {t : Tyx}, HasTypeA σ e ex t → triangular σ →
+    HasType (env_resolve e σ) ex (resolve t σ) := by
+  intro e ex t ht
+  induction ht with
+  | ta_int e2 n =>
+      intro htri
+      simp only [resolve]
+      exact HasType.ty_int _ _
+  | ta_var e2 x svars body t2 hlook hinst hapart =>
+      intro htri
+      obtain ⟨rs, hkeys, hren⟩ := hinst
+      have hlook2 := env_lookup_resolve x e2 σ svars body hlook
+      have hrw : resolve t2 σ = rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve body σ) := by
+        rw [← hren]
+        apply resolve_rename_commute_refined
+        · intro k hk
+          exact hapart.1 k (hkeys k hk)
+        · intro v hv hnb k hk
+          cases hvm : mem_int v svars with
+          | false =>
+              exact hapart.2 v hv hvm k (hkeys k hk)
+          | true =>
+              have hub : bound_in v σ = false := hapart.1 v hvm
+              have hself : resolve (Tyx.tvar v) σ = Tyx.tvar v := resolve_unbound_self v σ hub
+              rw [hself]
+              simp only [occurs_in]
+              cases hkv : decide (k = v) with
+              | false => rfl
+              | true =>
+                  exfalso
+                  have hkeqv : k = v := of_decide_eq_true hkv
+                  rw [← hkeqv] at hnb
+                  rw [hk] at hnb
+                  nomatch hnb
+      rw [hrw]
+      apply HasType.ty_var _ _ svars (resolve body σ) _ hlook2
+      exact ⟨map_vals (fun ty => resolve ty σ) rs,
+        (fun k hk => hkeys k (by rw [map_vals_bound] at hk; exact hk)), rfl⟩
+  | ta_lam e2 x body a b hh ih =>
+      intro htri
+      simp only [resolve, resolve_list]
+      apply HasType.ty_lam
+      exact ih htri
+  | ta_app e2 f2 a2 ta tb hf ha ihf iha =>
+      intro htri
+      have hfun : resolve (Tyx.tfun [ta] tb) σ = Tyx.tfun [resolve ta σ] (resolve tb σ) := by
+        simp only [resolve, resolve_list]
+      have h1 := ihf htri
+      rw [hfun] at h1
+      exact HasType.ty_app _ _ _ (resolve ta σ) (resolve tb σ) h1 (iha htri)
+  | ta_let e2 x v body tv tb svars hv hb hapart ihv ihb =>
+      intro htri
+      have h2 := ihb htri
+      simp only [env_resolve] at h2
+      exact HasType.ty_let _ _ _ _ (resolve tv σ) (resolve tb σ) svars (ihv htri) h2
+
 end Unify
