@@ -513,4 +513,204 @@ theorem unify_succeeds_exists_fuel_sn (a b : Tyx) (theta : Subst)
     ∃ f : Fuel, ∃ s' : Subst, unify a b Subst.snil f = some s' :=
   unify_succeeds_exists_fuel a b Subst.snil theta (sem_compatible_sn theta) hsol
 
+
+
+
+theorem unify_fuel_mono (f : Fuel) :
+    (∀ a b s s' g, fuel_to_nat f ≤ fuel_to_nat g →
+      unify a b s f = some s' → unify a b s g = some s') ∧
+    (∀ xs ys s s' g, fuel_to_nat f ≤ fuel_to_nat g →
+      unify_pair_list xs ys s f = some s' → unify_pair_list xs ys s g = some s') := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' g _ h
+        simp [unify] at h
+      · intro xs ys s s' g _ h
+        simp [unify_pair_list] at h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' g hle h
+        cases g with
+        | fz =>
+            have hle' : fuel_to_nat fp + 1 ≤ 0 := by simpa [fuel_to_nat] using hle
+            omega
+        | fs gp =>
+            have hle' : fuel_to_nat fp ≤ fuel_to_nat gp := by
+              simp [fuel_to_nat] at hle
+              omega
+            simp only [unify] at h ⊢
+            split at h
+            · rename_i heq
+              injection h with hs
+              subst hs
+              simp [heq]
+            · rename_i hne
+              have hfalse : ty_eq (resolve a s) (resolve b s) = false := Bool.not_eq_true _ ▸ hne
+              simp [hfalse]
+              split at h
+              · rename_i x hra
+                split at h
+                · rename_i hocc
+                  nomatch h
+                · rename_i hocc
+                  have hoccfalse : occurs_in x (resolve b s) = false := Bool.not_eq_true _ ▸ hocc
+                  simpa [hoccfalse] using h
+              · rename_i hnotvar
+                split at h
+                · rename_i x hrb
+                  split at h
+                  · rename_i hocc
+                    nomatch h
+                  · rename_i hocc
+                    have hoccfalse : occurs_in x (resolve a s) = false := Bool.not_eq_true _ ▸ hocc
+                    simpa [hoccfalse] using h
+                · split at h
+                  · rename_i ea hra
+                    split at h
+                    · rename_i eb hrb
+                      exact ihu ea eb s s' gp hle' h
+                    · nomatch h
+                  · rename_i xa hra
+                    split at h
+                    · rename_i xb hrb
+                      exact ihp xa xb s s' gp hle' h
+                    · nomatch h
+                  · rename_i aa ra2 hra
+                    split at h
+                    · rename_i ab rb2 hrb
+                      split at h
+                      · rename_i ov hpair
+                        have hpairbig := ihp aa ab s ov gp hle' hpair
+                        simp only [hpairbig]
+                        exact ihu ra2 rb2 ov s' gp hle' h
+                      · nomatch h
+                    · nomatch h
+                  · rename_i na xa hra
+                    split at h
+                    · rename_i nb xb hrb
+                      split at h
+                      · rename_i hname
+                        have hn : na = nb := of_decide_eq_true hname
+                        simp [hn]
+                        exact ihp xa xb s s' gp hle' h
+                      · nomatch h
+                    · nomatch h
+                  · nomatch h
+      · intro xs ys s s' g hle h
+        cases g with
+        | fz =>
+            have hle' : fuel_to_nat fp + 1 ≤ 0 := by simpa [fuel_to_nat] using hle
+            omega
+        | fs gp =>
+            have hle' : fuel_to_nat fp ≤ fuel_to_nat gp := by
+              simp [fuel_to_nat] at hle
+              omega
+            simp only [unify_pair_list] at h ⊢
+            split at h
+            · split at h
+              · injection h with hs
+                subst hs
+                rfl
+              · nomatch h
+            · rename_i hx tx
+              split at h
+              · nomatch h
+              · rename_i hy ty
+                split at h
+                · rename_i ov hhead
+                  have hheadbig := ihu hx hy s ov gp hle' hhead
+                  simp only [hheadbig]
+                  exact ihp tx ty ov s' gp hle' h
+                · nomatch h
+
+/-- Pointwise form of fuel monotonicity for `unify`. -/
+theorem unify_fuel_mono_type (f g : Fuel) (a b : Tyx) (s s' : Subst)
+    (hle : fuel_to_nat f ≤ fuel_to_nat g)
+    (h : unify a b s f = some s') : unify a b s g = some s' :=
+  (unify_fuel_mono f).1 a b s s' g hle h
+
+/-- Pointwise form of fuel monotonicity for `unify_pair_list`. -/
+theorem unify_pair_list_fuel_mono (f g : Fuel) (xs ys : List Tyx) (s s' : Subst)
+    (hle : fuel_to_nat f ≤ fuel_to_nat g)
+    (h : unify_pair_list xs ys s f = some s') :
+    unify_pair_list xs ys s g = some s' :=
+  (unify_fuel_mono f).2 xs ys s s' g hle h
+
+
+theorem w_infer_fuel_mono (e : Env) (ex : Expr) (s : Subst) (c : Int) (f g : Fuel)
+    (hle : fuel_to_nat f ≤ fuel_to_nat g) (wr : Wresult)
+    (h : w_infer e ex s c f = some wr) :
+    w_infer e ex s c g = some wr := by
+  induction ex generalizing e s c f g wr with
+  | eint n => simpa [w_infer] using h
+  | evar x => simpa [w_infer] using h
+  | elam x body ih =>
+      simp only [w_infer] at h ⊢
+      cases hrec : w_infer (Env.econs x (mono_scheme (Tyx.tvar c)) e) body s (c + 1) f with
+      | none => rw [hrec] at h; nomatch h
+      | some wrb =>
+          rw [hrec] at h
+          have hrecg := ih (Env.econs x (mono_scheme (Tyx.tvar c)) e) s (c + 1) f g hle wrb hrec
+          rw [hrecg]
+          cases wrb with
+          | mk_wresult wt ws wc =>
+              simp only [] at h ⊢
+              exact h
+  | eapp ef ea ihf iha =>
+      simp only [w_infer] at h ⊢
+      cases hrecf : w_infer e ef s c f with
+      | none => rw [hrecf] at h; nomatch h
+      | some wrf =>
+          rw [hrecf] at h
+          have hrecfg := ihf e s c f g hle wrf hrecf
+          rw [hrecfg]
+          cases wrf with
+          | mk_wresult wtf wsf wcf =>
+              simp only [] at h ⊢
+              cases hreca : w_infer e ea wsf wcf f with
+              | none => rw [hreca] at h; nomatch h
+              | some wra =>
+                  rw [hreca] at h
+                  have hreag := iha e wsf wcf f g hle wra hreca
+                  rw [hreag]
+                  cases wra with
+                  | mk_wresult wta wsa wca =>
+                      simp only [] at h ⊢
+                      cases hu : unify wtf (Tyx.tfun [wta] (Tyx.tvar wca)) wsa f with
+                      | none => rw [hu] at h; nomatch h
+                      | some fs2 =>
+                          rw [hu] at h
+                          have hug := unify_fuel_mono_type f g wtf (Tyx.tfun [wta] (Tyx.tvar wca)) wsa fs2 hle hu
+                          rw [hug]
+                          simp only []
+                          exact h
+  | elet x bound bbody ihb ihb2 =>
+      simp only [w_infer] at h ⊢
+      cases hrecv : w_infer e bound s c f with
+      | none => rw [hrecv] at h; nomatch h
+      | some wrv =>
+          rw [hrecv] at h
+          have hrevg := ihb e s c f g hle wrv hrecv
+          rw [hrevg]
+          cases wrv with
+          | mk_wresult wtv wsv wcv =>
+              simp only [] at h ⊢
+              let keys := generalization_keys e wtv wsv
+              let bodyEnv := Env.econs x (Scheme.mk_scheme keys (resolve wtv wsv)) e
+              change w_infer bodyEnv bbody wsv wcv f = some wr at h
+              have hbodyf := ihb2 bodyEnv wsv wcv f g hle wr h
+              exact hbodyf
+
+/-- Fuel monotonicity for successful `w_infer`: a successful run at smaller
+    fuel is reproduced unchanged at every larger fuel.  The proof is by
+    induction on the expression; the only fuel consumer is `unify`, whose
+    monotonicity was proved above. -/
+theorem w_infer_fuel_mono_type (e : Env) (ex : Expr) (s : Subst) (c : Int)
+    (f g : Fuel) (hle : fuel_to_nat f ≤ fuel_to_nat g) (wr : Wresult)
+    (h : w_infer e ex s c f = some wr) :
+    w_infer e ex s c g = some wr :=
+  w_infer_fuel_mono e ex s c f g hle wr h
+
 end Unify
