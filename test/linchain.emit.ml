@@ -441,82 +441,82 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 end
 module Linchain = struct
 let vec_chain = 
-# 5 "/Users/devin/repos/lg2/test/linchain.lg"
+# 5 "test/linchain.lg"
 (let rec vec_chain__1 = (fun () -> 
-# 6 "/Users/devin/repos/lg2/test/linchain.lg"
+# 6 "test/linchain.lg"
 (let v0__2 = (Clj_core.Vec.of_list [1; 2]) in (let vb__1 = (Lg_rt.vb_of_vec 
-# 7 "/Users/devin/repos/lg2/test/linchain.lg"
+# 7 "test/linchain.lg"
 v0__2) in (begin Lg_rt.vb_push vb__1 3; Lg_rt.vb_push vb__1 
-# 8 "/Users/devin/repos/lg2/test/linchain.lg"
+# 8 "test/linchain.lg"
 4; Lg_rt.vb_push vb__1 5; Lg_rt.vb_set vb__1 0 
-# 9 "/Users/devin/repos/lg2/test/linchain.lg"
+# 9 "test/linchain.lg"
 9; () end); (let v3__5 = (Lg_rt.vb_freeze vb__1) in (let v4__6 = (let vb__2 = (Lg_rt.vb_of_vec 
-# 10 "/Users/devin/repos/lg2/test/linchain.lg"
+# 10 "test/linchain.lg"
 v3__5) in Lg_rt.vb_pop vb__2; Lg_rt.vb_push vb__2 99; Lg_rt.vb_freeze vb__2) in 
-# 11 "/Users/devin/repos/lg2/test/linchain.lg"
+# 11 "test/linchain.lg"
 v4__6))))) in vec_chain__1)
 
-# 13 "/Users/devin/repos/lg2/test/linchain.lg"
+# 13 "test/linchain.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (vec_chain ()))))))
 let map_chain = 
-# 15 "/Users/devin/repos/lg2/test/linchain.lg"
+# 15 "test/linchain.lg"
 (let rec map_chain__7 = (fun () -> 
-# 16 "/Users/devin/repos/lg2/test/linchain.lg"
+# 16 "test/linchain.lg"
 (let m0__8 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (let mb__3 = (Lg_rt.mb_of_map 
-# 17 "/Users/devin/repos/lg2/test/linchain.lg"
+# 17 "test/linchain.lg"
 m0__8) in (begin Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "b") 2; Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "c") 
-# 18 "/Users/devin/repos/lg2/test/linchain.lg"
+# 18 "test/linchain.lg"
 3; Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "d") 4; Lg_rt.mb_dissoc mb__3 
-# 19 "/Users/devin/repos/lg2/test/linchain.lg"
+# 19 "test/linchain.lg"
 (Clj_core.Keyword.keyword "a"); Lg_rt.mb_update mb__3 (Clj_core.Keyword.keyword "b") 
-# 20 "/Users/devin/repos/lg2/test/linchain.lg"
+# 20 "test/linchain.lg"
 (fun x__12 -> (x__12 * 100)); () end); (let m4__13 = (Lg_rt.mb_freeze mb__3) in 
-# 21 "/Users/devin/repos/lg2/test/linchain.lg"
+# 21 "test/linchain.lg"
 (Clj_core.Seq.sort (Clj_core.Seq.of_list (List.of_seq (Clj_core.Map.keys m4__13)))))))) in map_chain__7)
 
-# 23 "/Users/devin/repos/lg2/test/linchain.lg"
+# 23 "test/linchain.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_seq (Lg_rt.str_kw) (map_chain ()))))))
 let set_chain = 
-# 25 "/Users/devin/repos/lg2/test/linchain.lg"
+# 25 "test/linchain.lg"
 (let rec set_chain__14 = (fun () -> 
-# 26 "/Users/devin/repos/lg2/test/linchain.lg"
+# 26 "test/linchain.lg"
 (let s0__15 = (Clj_core.Set.of_list [1; 2]) in (let sb__4 = (Lg_rt.sb_of_set 
-# 27 "/Users/devin/repos/lg2/test/linchain.lg"
+# 27 "test/linchain.lg"
 s0__15) in (begin Lg_rt.sb_add sb__4 3; Lg_rt.sb_add sb__4 
-# 28 "/Users/devin/repos/lg2/test/linchain.lg"
+# 28 "test/linchain.lg"
 4; Lg_rt.sb_add sb__4 5; Lg_rt.sb_disj sb__4 
-# 29 "/Users/devin/repos/lg2/test/linchain.lg"
+# 29 "test/linchain.lg"
 1; () end); (let s3__18 = (Lg_rt.sb_freeze sb__4) in 
-# 30 "/Users/devin/repos/lg2/test/linchain.lg"
+# 30 "test/linchain.lg"
 (Clj_core.Seq.sort (Clj_core.Seq.map (fun e__19 -> e__19) (Clj_core.Seq.of_set s3__18))))))) in set_chain__14)
 
-# 32 "/Users/devin/repos/lg2/test/linchain.lg"
+# 32 "test/linchain.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_seq (Lg_rt.str_int) (set_chain ()))))))
 let escape = 
-# 35 "/Users/devin/repos/lg2/test/linchain.lg"
+# 35 "test/linchain.lg"
 (let rec escape__21 = (fun v__20 -> (let (cv0_5, cv1_6) = 
-# 36 "/Users/devin/repos/lg2/test/linchain.lg"
+# 36 "test/linchain.lg"
 (let w__22 = (Lg_rt.dyn_conj v__20 (Lg_rt.DInt 99)) in 
-# 37 "/Users/devin/repos/lg2/test/linchain.lg"
+# 37 "test/linchain.lg"
 (w__22, v__20)) in (cv0_5, cv1_6))) in escape__21)
 
-# 39 "/Users/devin/repos/lg2/test/linchain.lg"
+# 39 "test/linchain.lg"
 let () = (ignore ((print_endline ((let (t0, t1) = (let (cv0_7, cv1_8) = (escape (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [7])))) in (cv0_7, cv1_8)) in "(" ^ String.concat ", " [((Lg_rt.str_dyn) t0); ((Lg_rt.str_dyn) t1)] ^ ")")))))
 let mixed = 
-# 42 "/Users/devin/repos/lg2/test/linchain.lg"
+# 42 "test/linchain.lg"
 (let rec mixed__23 = (fun () -> 
-# 43 "/Users/devin/repos/lg2/test/linchain.lg"
+# 43 "test/linchain.lg"
 (let v0__24 = (Clj_core.Vec.of_list [10]) in (let v1__25 = 
-# 44 "/Users/devin/repos/lg2/test/linchain.lg"
+# 44 "test/linchain.lg"
 (Clj_core.Vec.conj v0__24 20) in (let n__26 = 
-# 45 "/Users/devin/repos/lg2/test/linchain.lg"
+# 45 "test/linchain.lg"
 (Clj_core.Vec.count v1__25) in (let v2__27 = 
-# 46 "/Users/devin/repos/lg2/test/linchain.lg"
+# 46 "test/linchain.lg"
 (Clj_core.Vec.conj v1__25 n__26) in 
-# 47 "/Users/devin/repos/lg2/test/linchain.lg"
+# 47 "test/linchain.lg"
 v2__27))))) in mixed__23)
 
-# 49 "/Users/devin/repos/lg2/test/linchain.lg"
+# 49 "test/linchain.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (mixed ()))))))
 end
 

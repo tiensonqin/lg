@@ -298,7 +298,7 @@ and form_to_string (f : form) : string =
      | Float x -> string_of_float x
      | Bool b -> string_of_bool b
      | Char c -> char_to_string c
-     | Str s -> Printf.sprintf "%S" s
+     | Str s -> Syntax.string_to_string s
      | Keyword k -> ":" ^ k
      | Symbol s -> s
      | Nil -> "()")

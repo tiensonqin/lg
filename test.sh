@@ -195,7 +195,7 @@ if [ -x "$RT" ]; then
   mkdir -p "$FMTD/test" "$FMTD/lib" "$FMTD/examples"
   cp test/*.lg test/*.cljc "$FMTD/test/" 2>/dev/null
   cp lib/*.lg "$FMTD/lib/" 2>/dev/null
-  cp -R examples/ "$FMTD/examples/" 2>/dev/null
+  cp -R examples/. "$FMTD/examples/" 2>/dev/null
   fmtbad=0; pairs=""
   for f in "$FMTD"/test/*.lg "$FMTD"/test/*.cljc "$FMTD"/lib/*.lg \
            "$FMTD"/examples/*.lg "$FMTD"/examples/*/*.lg; do

@@ -62,6 +62,15 @@ let ctor_owner : (string, string) Hashtbl.t = Hashtbl.create 32
    library. type name -> (elem ty, nil ctor, cons ctor) *)
 let listlike : (string, ty * string * string) Hashtbl.t = Hashtbl.create 8
 
+let rec ty_mentions n t =
+  match t with
+  | Typ.TCon (tn, ts) -> tn = n || List.exists (ty_mentions n) ts
+  | Typ.TList t1 | Typ.TVec t1 | Typ.TSeq t1 | Typ.TSet t1 | Typ.TAtom t1 | Typ.TOption t1 ->
+    ty_mentions n t1
+  | Typ.TTuple ts -> List.exists (ty_mentions n) ts
+  | Typ.TFun (ts, r) -> List.exists (ty_mentions n) ts || ty_mentions n r
+  | _ -> false
+
 let detect_listlike n cs =
   let unary_nullary, binary =
     List.fold_left
@@ -80,9 +89,8 @@ let detect_listlike n cs =
            a binary tree (one nullary ctor, one binary ctor whose fields are
            both the type) is not a list; treating it as one makes lean_ty
            expand TCon -> List TCon -> List List TCon ... forever *)
-       (match repr hdty with
-        | TCon (tn2, []) when tn2 = n -> ()
-        | _ -> Hashtbl.replace listlike n (hdty, lmunge nilc, lmunge consc))
+       if ty_mentions n hdty then ()
+       else Hashtbl.replace listlike n (hdty, lmunge nilc, lmunge consc)
      | _ -> ())
   | _ -> ()
 
@@ -668,7 +676,27 @@ let emit_proofs b (sys : sysobj) =
       (fun (cn, flds) ->
         match List.find_opt (fun (cn2, _, _) -> cn2 = cn) sys.dispatch with
         | None ->
-          buf_add b ("  -- NOTE: no dispatch arm found for " ^ cn ^ "; obligation omitted\n")
+          (* no qualifying dispatch arm (missing, or passes non-local args):
+             the obligation is stated at step level so nothing is admitted *)
+          buf_add b ("  " ^ cn ^ " : forall (d : " ^ sys.state_ty ^ ")");
+          List.iter
+            (fun (fn, ft) -> buf_add b (" (" ^ lmunge fn ^ " : " ^ lean_ty ft ^ ")"))
+            flds;
+          buf_add b ",\n    state_valid d -> op_fresh d (";
+          if flds = [] then buf_add b (sys.op_ty ^ "." ^ cn)
+          else begin
+            buf_add b ("(" ^ sys.op_ty ^ "." ^ cn);
+            List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+            buf_add b ")"
+          end;
+          buf_add b (") ->\n    state_valid (" ^ sys.step_name ^ " d (");
+          if flds = [] then buf_add b (sys.op_ty ^ "." ^ cn)
+          else begin
+            buf_add b ("(" ^ sys.op_ty ^ "." ^ cn);
+            List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+            buf_add b ")"
+          end;
+          buf_add b "))\n"
         | Some (_, callee, _arity) ->
           buf_add b ("  " ^ cn ^ " : forall (d : " ^ sys.state_ty ^ ")");
           List.iter
@@ -696,8 +724,11 @@ let emit_proofs b (sys : sysobj) =
         match List.find_opt (fun (cn2, _, _) -> cn2 = cn) sys.dispatch with
         | None ->
           buf_add b ("  | " ^ sys.op_ty ^ "." ^ cn);
-          List.iter (fun _ -> buf_add b " _") flds;
-          buf_add b " =>\n    sorry -- no dispatch arm was found for this constructor\n"
+          List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+          buf_add b " =>\n";
+          buf_add b ("    exact V." ^ cn ^ " d");
+          List.iter (fun (fn, _) -> buf_add b (" " ^ lmunge fn)) flds;
+          buf_add b " hv hf\n"
         | Some (_, callee, _) ->
           ignore callee;
           buf_add b ("  | " ^ sys.op_ty ^ "." ^ cn);

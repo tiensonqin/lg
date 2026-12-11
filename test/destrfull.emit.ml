@@ -441,206 +441,206 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 end
 module Destrfull = struct
 
-# 4 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 4 "test/destrfull.lg"
 let () = (ignore ((let _df__2 = 9 in (let dm__1 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]) in (let (* @local *) a__3 = (Clj_core.Map.get dm__1 (Clj_core.Keyword.keyword "a")) in (let (* @local *) b__4 = (Clj_core.Map.get_or _df__2 dm__1 (Clj_core.Keyword.keyword "b")) in (let sel__5 = (Clj_core.Map.select_keys (Clj_core.Map.merge (Clj_core.Map.merge (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), _df__2)]) dm__1) (Clj_core.Map.of_list [])) (List.map (fun __k -> (Lg_rt.as_kw __k)) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "a")); (Lg_rt.DKw (Clj_core.Keyword.keyword "b"))])))) in 
-# 5 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 5 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sel ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) sel__5))))))))))))))
 
-# 6 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 6 "test/destrfull.lg"
 let () = (ignore ((let _df__7 = 9 in (let dm__6 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "c"), 3)]) in (let (* @local *) a__8 = (Clj_core.Map.get dm__6 (Clj_core.Keyword.keyword "a")) in (let (* @local *) b__9 = (Clj_core.Map.get_or _df__7 dm__6 (Clj_core.Keyword.keyword "b")) in (let sel__10 = (Clj_core.Map.select_keys (Clj_core.Map.merge (Clj_core.Map.merge (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), _df__7)]) dm__6) (Clj_core.Map.of_list [])) (List.map (fun __k -> (Lg_rt.as_kw __k)) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "a")); (Lg_rt.DKw (Clj_core.Keyword.keyword "b"))])))) in 
-# 7 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 7 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sel2 ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) sel__10))))))))))))))
 
-# 9 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 9 "test/destrfull.lg"
 let () = (ignore ((let _df__12 = 9 in (let dm__11 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "c"), 3)]) in (let (* @local *) a__13 = (Clj_core.Map.get dm__11 (Clj_core.Keyword.keyword "a")) in (let (* @local *) b__14 = (Clj_core.Map.get_or _df__12 dm__11 (Clj_core.Keyword.keyword "b")) in (let orig__15 = dm__11 in (let whole__16 = (Clj_core.Map.merge (Clj_core.Map.merge (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), _df__12)]) dm__11) (Clj_core.Map.of_list [])) in 
-# 10 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 10 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "all ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) whole__16))) ^ (Lg_rt.str_string " as ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) orig__15)))))))))))))))
 
-# 12 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 12 "test/destrfull.lg"
 let () = (ignore ((let dm__17 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "c"), 3); ((Clj_core.Keyword.keyword "d"), 4)]) in (let (* @local *) a__18 = (Clj_core.Map.get dm__17 (Clj_core.Keyword.keyword "a")) in (let rest__19 = (List.fold_left (fun m__d k__d -> Clj_core.Map.dissoc m__d (Lg_rt.as_kw k__d)) dm__17 (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "a"))]))) in 
-# 13 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 13 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "exc ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) rest__19))))))))))))
 
-# 15 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 15 "test/destrfull.lg"
 let () = (ignore ((let dm__20 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (let _m__21 = (Clj_core.Map.of_list []) in (let _gt__22 = (Clj_core.Map.get dm__20 (Clj_core.Keyword.keyword "a")) in (let _m__23 = (if (_gt__22 <> None) then _m__21 else (Clj_core.Map.assoc _m__21 (Clj_core.Keyword.keyword "a") ())) in (let (* @local *) a__24 = _gt__22 in (let _gt__25 = (Clj_core.Map.get dm__20 (Clj_core.Keyword.keyword "z")) in (let _m__26 = (if (_gt__25 <> None) then _m__23 else (Clj_core.Map.assoc _m__23 (Clj_core.Keyword.keyword "z") ())) in (let (* @local *) z__27 = _gt__25 in (let miss__28 = _m__26 in 
-# 16 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 16 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "miss ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_unit) miss__28))))))))))))))))))
 
-# 17 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 17 "test/destrfull.lg"
 let () = (ignore ((let dm__29 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "z"), 2)]) in (let _m__30 = (Clj_core.Map.of_list []) in (let _gt__31 = (Clj_core.Map.get dm__29 (Clj_core.Keyword.keyword "a")) in (let _m__32 = (if (_gt__31 <> None) then _m__30 else (Clj_core.Map.assoc _m__30 (Clj_core.Keyword.keyword "a") ())) in (let (* @local *) a__33 = _gt__31 in (let _gt__34 = (Clj_core.Map.get dm__29 (Clj_core.Keyword.keyword "z")) in (let _m__35 = (if (_gt__34 <> None) then _m__32 else (Clj_core.Map.assoc _m__32 (Clj_core.Keyword.keyword "z") ())) in (let z__36 = _gt__34 in (let miss__37 = _m__35 in 
-# 18 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 18 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "miss2 ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_unit) miss__37))) ^ (Lg_rt.str_string " z ") ^ (Lg_rt.str_string ((Lg_rt.str_int (match z__36 with Some ov__38 -> (let v__39 = ov__38 in v__39) | None -> (match z__36 with Some ___40 -> (Lg_rt.no_match ()) | None -> (-1)))))))))))))))))))))
 
-# 20 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 20 "test/destrfull.lg"
 let () = (ignore ((let dm__41 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword ~ns:"user" "name"), (Lg_rt.DStr "x")); ((Clj_core.Keyword.keyword ~ns:"user" "age"), (Lg_rt.DInt 3))]) in (let name__42 = (Clj_core.Map.get dm__41 (Clj_core.Keyword.keyword ~ns:"user" "name")) in (let age__43 = (Clj_core.Map.get dm__41 (Clj_core.Keyword.keyword ~ns:"user" "age")) in 
-# 21 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 21 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "nsk ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) name__42) ^ (Lg_rt.str_string ":") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) age__43))))))))))))
 
-# 22 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 22 "test/destrfull.lg"
 let () = (ignore ((let dm__44 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword ~ns:"user" "name"), "y")]) in (let name__45 = (Clj_core.Map.get dm__44 (Clj_core.Keyword.keyword ~ns:"user" "name")) in 
-# 23 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 23 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "nse ") ^ (Lg_rt.str_opt (Lg_rt.str_string) name__45)))))))))
 
-# 24 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 24 "test/destrfull.lg"
 let () = (ignore ((let dm__46 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "n"), "v")]) in (let name__47 = (Clj_core.Map.get dm__46 (Clj_core.Keyword.keyword "n")) in 
-# 25 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 25 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "nsl ") ^ (Lg_rt.str_opt (Lg_rt.str_string) name__47)))))))))
 
-# 26 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 26 "test/destrfull.lg"
 let () = (ignore ((let dm__48 = (Clj_core.Map.of_list [("user/s", "sv")]) in (let s__49 = (Clj_core.Map.get dm__48 "user/s") in 
-# 27 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 27 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "nss ") ^ (Lg_rt.str_opt (Lg_rt.str_string) s__49)))))))))
 
-# 29 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 29 "test/destrfull.lg"
 let () = (ignore ((let dm__50 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "px"), 5); ((Clj_core.Keyword.keyword "py"), 6)]) in (let x__51 = (Clj_core.Map.get dm__50 (Clj_core.Keyword.keyword "px")) in (let y__52 = (Clj_core.Map.get dm__50 (Clj_core.Keyword.keyword "py")) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "lr ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) x__51))) ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) y__52))))))))))))
 
-# 30 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 30 "test/destrfull.lg"
 let () = (ignore ((let dm__53 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "px"), 5); ((Clj_core.Keyword.keyword "py"), 6)]) in (let x__54 = (Clj_core.Map.get dm__53 (Clj_core.Keyword.keyword "px")) in (let y__55 = (Clj_core.Map.get dm__53 (Clj_core.Keyword.keyword "py")) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "rl ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) x__54))) ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) y__55))))))))))))
 
-# 32 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 32 "test/destrfull.lg"
 let () = (ignore ((let dm__56 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Lg_rt.DInt 1)); ((Clj_core.Keyword.keyword "sub"), (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "extra"), 9)])))))); ((Clj_core.Keyword.keyword "more"), (Lg_rt.DInt 8))]) in (let (* @local *) a__57 = (Clj_core.Map.get dm__56 (Clj_core.Keyword.keyword "a")) in (let dm__58 = (match (Clj_core.Map.get dm__56 (Clj_core.Keyword.keyword "sub")) with Some v__o -> (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.as_kw k), v)) (Clj_core.Map.to_list (Lg_rt.as_map v__o)))) | None -> Clj_core.Map.of_list []) in (let (* @local *) b__59 = (Clj_core.Map.get dm__58 (Clj_core.Keyword.keyword "b")) in (let sube__60 = (List.fold_left (fun m__d k__d -> Clj_core.Map.dissoc m__d (Lg_rt.as_kw k__d)) dm__58 (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "b"))]))) in (let top__61 = (Clj_core.Map.merge (List.fold_left (fun m__d k__d -> Clj_core.Map.dissoc m__d (Lg_rt.as_kw k__d)) dm__56 (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "a")); (Lg_rt.DKw (Clj_core.Keyword.keyword "sub"))]))) (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "sub"), (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq sube__60)))))])) in 
-# 33 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 33 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sube ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) sube__60))) ^ (Lg_rt.str_string " top ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) top__61)))))))))))))))
 
-# 35 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 35 "test/destrfull.lg"
 let () = (ignore ((let dm__62 = (Clj_core.Map.of_list (List.map (fun __p -> ((match Clj_core.Vec.get __p 0 with Some __x -> __x | None -> invalid_arg "seq->map: pair must be [k v]"), (match Clj_core.Vec.get __p 1 with Some __x -> __x | None -> invalid_arg "seq->map: pair must be [k v]"))) [(Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "p")); (Lg_rt.DInt 1)]); (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "q")); (Lg_rt.DInt 2)])])) in (let p__63 = (Clj_core.Map.get dm__62 (Lg_rt.DKw (Clj_core.Keyword.keyword "p"))) in (let q__64 = (Clj_core.Map.get dm__62 (Lg_rt.DKw (Clj_core.Keyword.keyword "q"))) in 
-# 36 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 36 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sq ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) p__63))) ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) q__64))))))))))))
 
-# 37 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 37 "test/destrfull.lg"
 let () = (ignore ((let dm__66 = (Clj_core.Map.of_list (List.map (fun __p -> ((match Clj_core.Vec.get __p 0 with Some __x -> __x | None -> invalid_arg "seq->map: pair must be [k v]"), (match Clj_core.Vec.get __p 1 with Some __x -> __x | None -> invalid_arg "seq->map: pair must be [k v]"))) (Clj_core.Seq.to_list (Clj_core.Seq.map (fun k__65 -> (Clj_core.Vec.of_list [(Lg_rt.DKw k__65); (Lg_rt.DInt 7)])) (Clj_core.Seq.of_list [(Clj_core.Keyword.keyword "r")]))))) in (let r__67 = (Clj_core.Map.get dm__66 (Lg_rt.DKw (Clj_core.Keyword.keyword "r"))) in 
-# 38 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 38 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sq2 ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) r__67)))))))))))
 
-# 40 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 40 "test/destrfull.lg"
 let () = (ignore ((let dm__68 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "k"), 3)]) in (let v__69 = (match Clj_core.Map.get dm__68 (Clj_core.Keyword.keyword "k") with Some v -> v | None -> failwith "missing key :k") in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "rq ") ^ (Lg_rt.str_string ((Lg_rt.str_int v__69)))))))))))
 let reqf = 
-# 41 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 41 "test/destrfull.lg"
 (let rec reqf__71 = (fun m__70 -> (let dm__72 = m__70 in (let v__73 = (match Clj_core.Map.get dm__72 (Clj_core.Keyword.keyword "k") with Some v -> v | None -> failwith "missing key :k") in v__73))) in reqf__71)
 
-# 42 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 42 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_dyn (reqf (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 1)]))))))) with e__74 -> (Printexc.to_string e__74)))))))
 let selarg = 
-# 45 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 45 "test/destrfull.lg"
 (let rec selarg__76 = (fun dp__75 -> (let dm__77 = dp__75 in (let a__78 = (Clj_core.Map.get dm__77 (Clj_core.Keyword.keyword "a")) in (let s__79 = (Clj_core.Map.select_keys (Clj_core.Map.merge (Clj_core.Map.merge (Clj_core.Map.of_list []) dm__77) (Clj_core.Map.of_list [])) (List.map (fun __k -> (Lg_rt.as_kw __k)) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "a"))])))) in ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) a__78))) ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) s__79)))))))) in selarg__76)
 
-# 46 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 46 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string (selarg (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]))))))))))
 
-# 48 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 48 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "find ") ^ (Lg_rt.str_string ((Lg_rt.str_opt ((Lg_rt.str_vec Lg_rt.str_dyn)) (match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]) (Clj_core.Keyword.keyword "a") with Some v__f -> Some (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "a")); (Lg_rt.DInt v__f)]) | None -> None)))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_opt ((Lg_rt.str_vec Lg_rt.str_dyn)) (match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) (Clj_core.Keyword.keyword "z") with Some v__f -> Some (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "z")); (Lg_rt.DInt v__f)]) | None -> None))))))))))
 
-# 49 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 49 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "mw ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (List.fold_left (fun acc__w (k__w, v__w) -> Clj_core.Map.assoc acc__w k__w (match Clj_core.Map.get acc__w k__w with Some o__w -> ((fun x__80 y__81 -> (x__80 + y__81))) o__w v__w | None -> v__w)) (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 2); ((Clj_core.Keyword.keyword "b"), 3)]))))))))))))
 
-# 50 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 50 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "uk ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list (List.map (fun (k__u, v__u) -> (((fun k__82 -> (Clj_core.Keyword.of_string ("pre" ^ "/" ^ (Clj_core.Keyword.name k__82))))) k__u, v__u)) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)])))))))))))))
 
-# 51 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 51 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "uv ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list (List.map (fun (k__u, v__u) -> (k__u, ((fun v__83 -> (v__83 * 10))) v__u)) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)])))))))))))))
 
-# 52 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 52 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "rk ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list (List.map (fun (k__r, v__r) -> ((match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Keyword.keyword "z"))]) k__r with Some nk__r -> nk__r | None -> k__r), v__r)) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)])))))))))))))
 
-# 53 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 53 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sm ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (List.for_all (fun (k__s, v__s) -> match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]) k__s with Some v2__s -> Lg_rt.dyn_eq (Lg_rt.DInt v__s) (Lg_rt.DInt v2__s) | None -> false) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)])))))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (List.for_all (fun (k__s, v__s) -> match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) k__s with Some v2__s -> Lg_rt.dyn_eq (Lg_rt.DInt v__s) (Lg_rt.DInt v2__s) | None -> false) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 9)]))))))))))))
 
-# 54 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 54 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sv ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list (List.filter_map (fun (k__v, v__v) -> match v__v with Some x__v -> Some (k__v, x__v) | None -> None) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Some 1)); ((Clj_core.Keyword.keyword "b"), None)])))))))))))))
 
-# 55 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 55 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "ns ") ^ (Lg_rt.str_string ((Lg_rt.str_string (match (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword ~ns:"user" "name") in let __s = if String.length __s > 0 && __s.[0] = ':' then String.sub __s 1 (String.length __s - 1) else __s in match String.rindex_opt __s '/' with Some i -> Some (String.sub __s 0 i) | None -> None) with Some ov__84 -> (let s__85 = ov__84 in s__85) | None -> (match (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword ~ns:"user" "name") in let __s = if String.length __s > 0 && __s.[0] = ':' then String.sub __s 1 (String.length __s - 1) else __s in match String.rindex_opt __s '/' with Some i -> Some (String.sub __s 0 i) | None -> None) with Some ___86 -> (Lg_rt.no_match ()) | None -> "?"))))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_string) (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword "plain") in let __s = if String.length __s > 0 && __s.[0] = ':' then String.sub __s 1 (String.length __s - 1) else __s in match String.rindex_opt __s '/' with Some i -> Some (String.sub __s 0 i) | None -> None))))))))))
 
-# 56 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 56 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "qk ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword ~ns:"a" "b") in match String.rindex_opt __s '/' with Some i -> i > 0 || __s.[0] <> ':' | None -> false)))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword "a") in match String.rindex_opt __s '/' with Some i -> i > 0 || __s.[0] <> ':' | None -> false)))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword "a") in match String.rindex_opt __s '/' with Some i -> not (i > 0 || __s.[0] <> ':') | None -> true)))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (let __s = Clj_core.Keyword.to_string (Clj_core.Keyword.keyword ~ns:"a" "b") in match String.rindex_opt __s '/' with Some i -> not (i > 0 || __s.[0] <> ':') | None -> true))))))))))
 
-# 57 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 57 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "me ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (Clj_core.Vec.count (Clj_core.Vec.of_list [1; 2]) = 2)))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (Clj_core.Vec.count (Clj_core.Vec.of_list [1]) = 2)))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_bool (match (Lg_rt.DInt 3) with Lg_rt.DVec v -> Clj_core.Vec.count v = 2 | _ -> false))))))))))
 
-# 58 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 58 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "kw2 ") ^ (Lg_rt.str_string ((Lg_rt.str_kw (Clj_core.Keyword.of_string ("ns" ^ "/" ^ "name"))))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string ((Lg_rt.str_sym (Clj_core.Symbol.of_string ("ns" ^ "/" ^ "name")))))))))))
 
-# 62 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 62 "test/destrfull.lg"
 let () = (ignore ((let _df__88 = "r" in (let _df__89 = "l" in (let dm__87 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "id"), (Lg_rt.DInt 7)); ((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "a"))]) in (let role__90 = (Clj_core.Map.get_or (Lg_rt.DStr _df__88) dm__87 (Clj_core.Keyword.keyword "role")) in (let theme__91 = (Clj_core.Map.get_or (Lg_rt.DStr _df__89) dm__87 (Clj_core.Keyword.keyword "theme")) in (let (* @local *) ex__92 = (List.fold_left (fun m__d k__d -> Clj_core.Map.dissoc m__d (Lg_rt.as_kw k__d)) dm__87 (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "role")); (Lg_rt.DKw (Clj_core.Keyword.keyword "theme"))]))) in 
-# 63 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 63 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dA ") ^ (Lg_rt.str_dyn role__90) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn theme__91) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_string ((Lg_rt.str_int (Clj_core.Map.count ex__92))))))))))))))))
 
-# 64 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 64 "test/destrfull.lg"
 let () = (ignore ((let _df__94 = "r" in (let dm__93 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "id"), (Lg_rt.DInt 7)); ((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "a"))]) in (let id__95 = (match Clj_core.Map.get dm__93 (Clj_core.Keyword.keyword "id") with Some v -> v | None -> failwith "missing key :id") in (let name__96 = (match Clj_core.Map.get dm__93 (Clj_core.Keyword.keyword "name") with Some v -> v | None -> failwith "missing key :name") in (let role__97 = (Clj_core.Map.get_or (Lg_rt.DStr _df__94) dm__93 (Clj_core.Keyword.keyword "role")) in 
-# 65 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 65 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dB ") ^ (Lg_rt.str_string ((Lg_rt.str_dyn id__95))) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn name__96) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn role__97))))))))))))
 
-# 66 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 66 "test/destrfull.lg"
 let () = (ignore ((let _df__99 = "r" in (let _df__100 = "l" in (let dm__98 = 
-# 67 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 67 "test/destrfull.lg"
 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "id"), (Lg_rt.DInt 7)); ((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "ada")); ((Clj_core.Keyword.keyword "age"), (Lg_rt.DInt 36)); ((Clj_core.Keyword.keyword "vip"), (Lg_rt.DBool true))]) in (let _m__101 = 
-# 66 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 66 "test/destrfull.lg"
 (Clj_core.Map.of_list []) in (let _gt__102 = (Clj_core.Map.get dm__98 (Clj_core.Keyword.keyword "id")) in (let _m__103 = (if (_gt__102 <> None) then _m__101 else (Clj_core.Map.assoc _m__101 (Clj_core.Keyword.keyword "id") ())) in (let id__104 = _gt__102 in (let _gt__105 = (Clj_core.Map.get dm__98 (Clj_core.Keyword.keyword "name")) in (let _m__106 = (if (_gt__105 <> None) then _m__103 else (Clj_core.Map.assoc _m__103 (Clj_core.Keyword.keyword "name") ())) in (let name__107 = _gt__105 in (let role__108 = (Clj_core.Map.get_or (Lg_rt.DStr _df__99) dm__98 (Clj_core.Keyword.keyword "role")) in (let theme__109 = (Clj_core.Map.get_or (Lg_rt.DStr _df__100) dm__98 (Clj_core.Keyword.keyword "theme")) in (let (* @local *) extra__111 = (List.fold_left (fun m__d k__d -> Clj_core.Map.dissoc m__d (Lg_rt.as_kw k__d)) dm__98 (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "id")); (Lg_rt.DKw (Clj_core.Keyword.keyword "name")); (Lg_rt.DKw (Clj_core.Keyword.keyword "role")); (Lg_rt.DKw (Clj_core.Keyword.keyword "theme"))]))) in (let (* @local *) miss__110 = _m__106 in 
-# 68 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 68 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dC ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) id__104))) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) name__107) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn role__108) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn theme__109) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_string ((Lg_rt.str_int (Clj_core.Map.count extra__111)))) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_string ((Lg_rt.str_int (Clj_core.Map.count miss__110))))))))))))))))))))))))
 
-# 70 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 70 "test/destrfull.lg"
 let () = (ignore ((let mk__113 = (fun k__112 -> (Clj_core.Keyword.of_string ("user" ^ "/" ^ (Clj_core.Keyword.name k__112)))) in 
-# 71 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 71 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dD ") ^ (Lg_rt.str_string ((Lg_rt.str_kw (mk__113 (Clj_core.Keyword.keyword "name"))))))))))))
 
-# 72 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 72 "test/destrfull.lg"
 let () = (ignore ((let m__114 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "id"), (Lg_rt.DInt 1)); ((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "ada"))]) in 
-# 73 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 73 "test/destrfull.lg"
 (let dm__115 = m__114 in (let name__116 = (match Clj_core.Map.get dm__115 (Clj_core.Keyword.keyword "name") with Some v -> v | None -> failwith "missing key :name") in 
-# 74 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 74 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dE ") ^ (Lg_rt.str_string ((Lg_rt.str_kw (Clj_core.Keyword.of_string ("user" ^ "/" ^ ((Lg_rt.str_dyn name__116))))))))))))))))
 
-# 77 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 77 "test/destrfull.lg"
 let () = (ignore ((let _df__118 = "normal" in (let _df__119 = 0 in (let dm__117 = (Clj_core.Map.of_list []) in (let priority__120 = (Clj_core.Map.get_or (Lg_rt.DStr _df__118) dm__117 (Clj_core.Keyword.keyword "priority")) in (let retries__121 = (Clj_core.Map.get_or (Lg_rt.DInt _df__119) dm__117 (Clj_core.Keyword.keyword "retries")) in 
-# 78 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 78 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dF ") ^ (Lg_rt.str_dyn priority__120) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn retries__121))))))))))))
 
-# 80 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 80 "test/destrfull.lg"
 let () = (ignore ((let _df__123 = "normal" in (let _df__124 = 0 in (let dm__122 = (Clj_core.Map.of_list []) in (let priority__125 = (Clj_core.Map.get_or (Lg_rt.DStr _df__123) dm__122 (Clj_core.Keyword.keyword "priority")) in (let retries__126 = (Clj_core.Map.get_or (Lg_rt.DInt _df__124) dm__122 (Clj_core.Keyword.keyword "retries")) in 
-# 81 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 81 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dG ") ^ (Lg_rt.str_dyn priority__125) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn retries__126))))))))))))
 let missnested = 
-# 83 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 83 "test/destrfull.lg"
 (let rec missnested__128 = (fun ev__127 -> 
-# 84 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 84 "test/destrfull.lg"
 (let dm__129 = ev__127 in (let _m__130 = (Clj_core.Map.of_list []) in (let _gt__131 = (Clj_core.Map.get dm__129 (Clj_core.Keyword.keyword "type")) in (let _m__132 = (if (_gt__131 <> None) then _m__130 else (Clj_core.Map.assoc _m__130 (Clj_core.Keyword.keyword "type") ())) in (let type___133 = _gt__131 in (let dm__134 = (match (Clj_core.Map.get dm__129 (Clj_core.Keyword.keyword "actor")) with Some v__o -> (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.as_kw k), v)) (Clj_core.Map.to_list (Lg_rt.as_map v__o)))) | None -> Clj_core.Map.of_list []) in (let login__135 = (Clj_core.Map.get dm__134 (Clj_core.Keyword.keyword "login")) in (let _sub_1__136 = (Clj_core.Map.of_list []) in (let miss__137 = (Clj_core.Map.merge _m__132 _sub_1__136) in 
-# 85 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 85 "test/destrfull.lg"
 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "type"), (Lg_rt.DOpt (match type___133 with Some x -> Some (x) | None -> None))); ((Clj_core.Keyword.keyword "actor"), (Lg_rt.DOpt (match login__135 with Some x -> Some (x) | None -> None))); ((Clj_core.Keyword.keyword "missing"), (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (ignore (v); Lg_rt.DUnit)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq miss__137)))))]))))))))))) in missnested__128)
 
-# 86 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 86 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dH ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) (missnested (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "type"), (Lg_rt.DKw (Clj_core.Keyword.keyword "x"))); ((Clj_core.Keyword.keyword "actor"), (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DStr v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "login"), "u")]))))))])))))))))))
 
-# 87 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 87 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dH2 ") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) (missnested (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DKw v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "type"), (Clj_core.Keyword.keyword "x"))]))))))))))))))
 
-# 88 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 88 "test/destrfull.lg"
 let () = (ignore ((let dm__138 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "s1"), (Lg_rt.DKw (Clj_core.Keyword.keyword "v"))); ((Clj_core.Keyword.keyword "inner"), (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m k v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list []))))))]) in (let _m__139 = (Clj_core.Map.of_list []) in (let _gt__140 = (Clj_core.Map.get dm__138 (Clj_core.Keyword.keyword "s1")) in (let _m__141 = (if (_gt__140 <> None) then _m__139 else (Clj_core.Map.assoc _m__139 (Clj_core.Keyword.keyword "s1") ())) in (let s1__142 = _gt__140 in (let dm__143 = (match (Clj_core.Map.get dm__138 (Clj_core.Keyword.keyword "inner")) with Some v__o -> (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.as_kw k), v)) (Clj_core.Map.to_list (Lg_rt.as_map v__o)))) | None -> Clj_core.Map.of_list []) in (let _m__144 = (Clj_core.Map.of_list []) in (let _gt__145 = (Clj_core.Map.get dm__143 (Clj_core.Keyword.keyword "i2")) in (let _m__146 = (if (_gt__145 <> None) then _m__144 else (Clj_core.Map.assoc _m__144 (Clj_core.Keyword.keyword "i2") ())) in (let (* @local *) i2__147 = _gt__145 in (let _sub_1__148 = _m__146 in (let m2__149 = (Clj_core.Map.merge _m__141 _sub_1__148) in 
-# 89 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 89 "test/destrfull.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dM ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) s1__142))) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_unit) m2__149)))))))))))))))))))))
 
-# 91 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 91 "test/destrfull.lg"
 let () = (ignore ((let _df__151 = 9 in (let dm__150 = (Clj_core.Map.of_list [("x", 1)]) in (let x__152 = (match Clj_core.Map.get dm__150 "x" with Some v -> v | None -> failwith "missing key \"x\"") in (let y__153 = (Clj_core.Map.get_or _df__151 dm__150 "y") in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "st ") ^ (Lg_rt.str_string ((Lg_rt.str_int x__152))) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_string ((Lg_rt.str_int y__153)))))))))))))
 
-# 92 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 92 "test/destrfull.lg"
 let () = (ignore ((let _df__155 = 5 in (let dm__154 = (Clj_core.Map.of_list [((Clj_core.Symbol.symbol "p"), 1)]) in (let p__156 = (match Clj_core.Map.get dm__154 (Clj_core.Symbol.symbol "p") with Some v -> v | None -> failwith "missing key 'p") in (let q__157 = (Clj_core.Map.get_or _df__155 dm__154 (Clj_core.Symbol.symbol "q")) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "sy ") ^ (Lg_rt.str_string ((Lg_rt.str_int p__156))) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_string ((Lg_rt.str_int q__157)))))))))))))
 
-# 94 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 94 "test/destrfull.lg"
 let () = (ignore ((let dm__158 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "dk"), 9)]) in (let a__159 = (Clj_core.Map.get dm__158 (Clj_core.Keyword.keyword "a")) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "amp ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) a__159)))))))))))
 
-# 96 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 96 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string (let dm__160 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]) in (let a__161 = (Clj_core.Map.get dm__160 (Clj_core.Keyword.keyword "a")) in (let b__162 = (Clj_core.Map.get dm__160 (Clj_core.Keyword.keyword "b")) in ((Lg_rt.str_string "mp ") ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) a__161))) ^ (Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_int) b__162))))))))))))
 let reqf2 = 
-# 98 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 98 "test/destrfull.lg"
 (let rec reqf2__164 = (fun m__163 -> ((Lg_rt.str_string ((Lg_rt.str_dyn (match Clj_core.Map.get m__163 (Clj_core.Keyword.keyword "a") with Some v -> v | None -> failwith "missing key :a")))) ^ (Lg_rt.str_string "|") ^ (Lg_rt.str_string (try ((Lg_rt.str_dyn (match Clj_core.Map.get m__163 (Clj_core.Keyword.keyword "z") with Some v -> v | None -> failwith "missing key :z"))) with e__165 -> (Printexc.to_string e__165))))) in reqf2__164)
 
-# 99 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 99 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dK ") ^ (Lg_rt.str_string (reqf2 (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))))))))))
 let kf2 = 
-# 100 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 100 "test/destrfull.lg"
 (let rec kf2__167 = (fun m__166 -> (let dm__168 = m__166 in (let zz__169 = (match Clj_core.Map.get dm__168 (Clj_core.Keyword.keyword "zz") with Some v -> v | None -> failwith "missing key :zz") in zz__169))) in kf2__167)
 
-# 101 "/Users/devin/repos/lg2/test/destrfull.lg"
+# 101 "test/destrfull.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_string "dK2 ") ^ (Lg_rt.str_string ((Lg_rt.str_dyn (kf2 (Clj_core.Map.of_list [])))))) with e__170 -> ((Lg_rt.str_string "dK2 ") ^ (Lg_rt.str_string (Printexc.to_string e__170)))))))))
 end
 
