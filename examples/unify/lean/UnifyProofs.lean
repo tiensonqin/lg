@@ -5413,18 +5413,59 @@ theorem w_infer_master (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int
               simp only [Bool.or_eq_true_iff]
               exact Or.inr hk
             · intro u hu k hk
-              apply b4
-              · intro k2 hk2
-                rw [mem_append_int] at hk2
-                simp only [Bool.or_eq_true_iff] at hk2
-                cases hk2 with
-                | inl hkg =>
-                    sorry
-                | inr hkp =>
-                    exact v4 u hu k2 hkp
-              · rw [mem_append_int]
-                simp only [Bool.or_eq_true_iff]
-                exact Or.inr hk
+              by_cases huG : mem_int u (dedupe_int (filter_not_in (env_free_vars (env_resolve e wsv)) (free_vars (resolve wtv wsv)))) = true
+              · have hub1 : bound_in u s' = false := by
+                  apply b1
+                  rw [mem_append_int]
+                  simp only [Bool.or_eq_true_iff]
+                  exact Or.inl huG
+                rw [resolve_unbound_self u s' hub1]
+                simp only [occurs_in]
+                cases hku : decide (k = u) with
+                | false => rfl
+                | true =>
+                    exfalso
+                    have hkequ : k = u := of_decide_eq_true hku
+                    rw [hkequ] at hk
+                    have hub0 : bound_in u s = false := hkbound u hk
+                    have hres : resolve (Tyx.tvar u) s = Tyx.tvar u := resolve_unbound_self u s hub0
+                    have hcc := hu u hk
+                    rw [hres] at hcc
+                    have htr : occurs_in u (Tyx.tvar u) = true := decide_eq_true rfl
+                    rw [htr] at hcc
+                    exact Bool.noConfusion hcc
+              · apply b4
+                · intro k2 hk2
+                  rw [mem_append_int] at hk2
+                  simp only [Bool.or_eq_true_iff] at hk2
+                  cases hk2 with
+                  | inl hkg =>
+                      by_cases huef : mem_int u (env_free_vars e) = true
+                      · exact henvext u (by
+                          rw [mem_env_free_vars_cons]
+                          simp only [Bool.or_eq_true_iff]
+                          exact Or.inr huef) k2 (by
+                          rw [mem_append_int]
+                          simp only [Bool.or_eq_true_iff]
+                          exact Or.inl hkg)
+                      · cases hub : bound_in u wsv with
+                        | false =>
+                            rw [resolve_unbound_self u wsv hub]
+                            simp only [occurs_in]
+                            cases hk2u : decide (k2 = u) with
+                            | false => rfl
+                            | true =>
+                                exfalso
+                                have heq2 : k2 = u := of_decide_eq_true hk2u
+                                rw [heq2] at hkg
+                                exact absurd hkg huG
+                        | true =>
+                            sorry
+                  | inr hkp =>
+                      exact v4 u hu k2 hkp
+                · rw [mem_append_int]
+                  simp only [Bool.or_eq_true_iff]
+                  exact Or.inr hk
       · nomatch h
 
 
