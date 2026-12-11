@@ -5072,11 +5072,442 @@ theorem env_quant_in_P_mono (P P2 : List Int) (e : Env)
           simp only [env_quant_in_P] at h ⊢
           exact ⟨fun q hq => hsub q (h.1 q hq), ih h.2⟩
 
+/-- If quantified variables are unbound, a free variable of the resolved
+    environment comes from a free variable of the original environment. -/
+theorem env_resolve_source_free (P : List Int) (e : Env) (s : Subst) (u : Int)
+    (hquant : env_quant_in_P P e)
+    (hunbound : ∀ k, mem_int k P = true → bound_in k s = false)
+    (hfree : mem_int u (env_free_vars (env_resolve e s)) = true) :
+    ∃ v, mem_int v (env_free_vars e) = true ∧
+      occurs_in u (resolve (Tyx.tvar v) s) = true := by
+  induction e with
+  | enil => nomatch hfree
+  | econs x scheme tail ih =>
+      cases scheme with
+      | mk_scheme keys body =>
+          simp only [env_resolve, mem_env_free_vars_cons, Bool.or_eq_true_iff] at hfree
+          simp only [env_quant_in_P] at hquant
+          simp only [mem_env_free_vars_cons, Bool.or_eq_true_iff]
+          cases hfree with
+          | inl hhead =>
+              obtain ⟨hbody, hnotkey⟩ := (mem_scheme_free_vars u keys (resolve body s)).mp hhead
+              obtain ⟨v, hv, hexposes⟩ :=
+                occurs_resolve_source body s u (occurs_of_mem_free_vars _ _ hbody)
+              refine ⟨v, Or.inl ?_, hexposes⟩
+              apply (mem_scheme_free_vars v keys body).mpr
+              refine ⟨mem_free_vars_of_occurs _ _ hv, ?_⟩
+              cases hvkey : mem_int v keys with
+              | false => rfl
+              | true =>
+                  have hvunbound := hunbound v (hquant.1 v hvkey)
+                  rw [resolve_unbound_self v s hvunbound] at hexposes
+                  have huv : u = v := of_decide_eq_true hexposes
+                  subst u
+                  rw [hvkey] at hnotkey
+                  nomatch hnotkey
+          | inr htail =>
+              obtain ⟨v, hv, hexposes⟩ := ih hquant.2 htail
+              exact ⟨v, Or.inr hv, hexposes⟩
+
+/-- A free variable in the resolved environment stays free as long as it is
+    unbound in the extended substitution. -/
+theorem env_resolve_free_survives (e : Env) (s s' : Subst) (u : Int)
+    (hext : Extends s' s) (htri : triangular s) (hunbound : bound_in u s' = false)
+    (hfree : mem_int u (env_free_vars (env_resolve e s)) = true) :
+    mem_int u (env_free_vars (env_resolve e s')) = true := by
+  induction e with
+  | enil => nomatch hfree
+  | econs x scheme tail ih =>
+      cases scheme with
+      | mk_scheme keys body =>
+          simp only [env_resolve, mem_env_free_vars_cons, Bool.or_eq_true_iff] at hfree ⊢
+          cases hfree with
+          | inl hhead =>
+              obtain ⟨hbody, hnotkey⟩ := (mem_scheme_free_vars u keys (resolve body s)).mp hhead
+              have hocc := occurs_resolve_survives (resolve body s) s' u
+                (occurs_of_mem_free_vars _ _ hbody) hunbound
+              rw [← reresolve body s s' hext htri] at hocc
+              exact Or.inl ((mem_scheme_free_vars u keys (resolve body s')).mpr
+                ⟨mem_free_vars_of_occurs _ _ hocc, hnotkey⟩)
+          | inr htail => exact Or.inr (ih htail)
+
+/-- An inference extension preserves the non-participation of a key when
+    it cannot bind the key or introduce new exposures to it. -/
+def ResolutionStable (u : Int) (s s' : Subst) : Prop :=
+  (bound_in u s = false → bound_in u s' = false) ∧
+  (∀ v, occurs_in u (resolve (Tyx.tvar v) s) = false →
+    occurs_in u (resolve (Tyx.tvar v) s') = false)
+
+theorem ResolutionStable.refl (u : Int) (s : Subst) : ResolutionStable u s s :=
+  ⟨id, fun _ h => h⟩
+
+theorem ResolutionStable.trans {u : Int} {s s' s'' : Subst}
+    (h₁ : ResolutionStable u s s') (h₂ : ResolutionStable u s' s'') :
+    ResolutionStable u s s'' :=
+  ⟨fun h => h₂.1 (h₁.1 h), fun v h => h₂.2 v (h₁.2 v h)⟩
+
+theorem ResolutionStable.type {u : Int} {s s' : Subst}
+    (h : ResolutionStable u s s') (t : Tyx)
+    (hclean : occurs_in u (resolve t s) = false) :
+    occurs_in u (resolve t s') = false := by
+  cases hnew : occurs_in u (resolve t s') with
+  | false => rfl
+  | true =>
+      exfalso
+      obtain ⟨v, hv, hexposes⟩ := occurs_resolve_source t s' u hnew
+      cases hold : occurs_in u (resolve (Tyx.tvar v) s) with
+      | false => rw [h.2 v hold] at hexposes; nomatch hexposes
+      | true =>
+          rw [occurs_resolve_embed v u t s hv hold] at hclean
+          nomatch hclean
+
+theorem unify_resolution_stable (u : Int) (a b : Tyx) (s s' : Subst) (f : Fuel)
+    (htri : triangular s) (hu : unify a b s f = some s')
+    (ha : occurs_in u (resolve a s) = false) (hb : occurs_in u (resolve b s) = false) :
+    ResolutionStable u s s' := by
+  have hvars (t : Tyx) (ht : occurs_in u (resolve t s) = false) :
+      ∀ v, occurs_in v t = true → occurs_in u (resolve (Tyx.tvar v) s) = false := by
+    intro v hv
+    cases hexposes : occurs_in u (resolve (Tyx.tvar v) s) with
+    | false => rfl
+    | true => rw [occurs_resolve_embed v u t s hv hexposes] at ht; nomatch ht
+  refine ⟨?_, (unify_preserves_no_exposure f u).1 a b s s' htri hu (hvars a ha) (hvars b hb)⟩
+  intro hbound
+  exact (unify_never_binds_clean f u).1 a b s s' htri hu hbound (hvars a ha) (hvars b hb)
+
+def scheme_exposure_safe (u : Int) (s : Subst) : Scheme → Prop
+  | Scheme.mk_scheme keys body =>
+    ∀ v, occurs_in v body = true → (v ≠ u ∨ mem_int u keys = false) →
+      occurs_in u (resolve (Tyx.tvar v) s) = false
+
+/-- The old key cannot be reached from the environment except through its
+    own quantified occurrences, which instantiation always replaces. -/
+def env_exposure_safe (u : Int) (s : Subst) : Env → Prop
+  | Env.enil => True
+  | Env.econs _ sch tail => scheme_exposure_safe u s sch ∧ env_exposure_safe u s tail
+
+theorem env_exposure_safe_of_absent (u : Int) (s : Subst) (e : Env)
+    (hq : env_quant_absent u e)
+    (hf : mem_int u (env_free_vars (env_resolve e s)) = false) :
+    env_exposure_safe u s e := by
+  induction e with
+  | enil => trivial
+  | econs x sch tail ih =>
+      cases sch with
+      | mk_scheme keys body =>
+          simp only [env_resolve, mem_env_free_vars_cons, Bool.or_eq_false_iff] at hf
+          refine ⟨?_, ih hq.2 hf.2⟩
+          intro v hv _
+          cases hexposes : occurs_in u (resolve (Tyx.tvar v) s) with
+          | false => rfl
+          | true =>
+              have hfree := (mem_scheme_free_vars u keys (resolve body s)).mpr
+                ⟨mem_free_vars_of_occurs _ _ (occurs_resolve_embed v u body s hv hexposes), hq.1⟩
+              rw [hfree] at hf
+              nomatch hf.1
+
+theorem env_exposure_safe.not_free {u : Int} {s : Subst} {e : Env}
+    (h : env_exposure_safe u s e) : mem_int u (env_free_vars (env_resolve e s)) = false := by
+  induction e with
+  | enil => rfl
+  | econs x sch tail ih =>
+      cases sch with
+      | mk_scheme keys body =>
+          simp only [env_resolve, mem_env_free_vars_cons, Bool.or_eq_false_iff]
+          refine ⟨?_, ih h.2⟩
+          cases hhead : mem_int u (scheme_free_vars (Scheme.mk_scheme keys (resolve body s))) with
+          | false => rfl
+          | true =>
+              obtain ⟨hbody, hkey⟩ := (mem_scheme_free_vars u keys (resolve body s)).mp hhead
+              obtain ⟨v, hv, hexposes⟩ := occurs_resolve_source body s u
+                (occurs_of_mem_free_vars _ _ hbody)
+              rw [h.1 v hv (Or.inr hkey)] at hexposes
+              nomatch hexposes
+
+theorem env_exposure_safe.stable {u : Int} {s s' : Subst} {e : Env}
+    (h : env_exposure_safe u s e) (hstable : ResolutionStable u s s') :
+    env_exposure_safe u s' e := by
+  induction e with
+  | enil => trivial
+  | econs x sch tail ih =>
+      cases sch with
+      | mk_scheme keys body =>
+          exact ⟨fun v hv hkey => hstable.2 v (h.1 v hv hkey), ih h.2⟩
+
+theorem env_exposure_safe.lookup {u : Int} {s : Subst} {e : Env}
+    (h : env_exposure_safe u s e) (x : Int) (sch : Scheme)
+    (hlook : env_lookup x e = some sch) : scheme_exposure_safe u s sch := by
+  induction e with
+  | enil => nomatch hlook
+  | econs y head tail ih =>
+      simp only [env_lookup] at hlook
+      split at hlook
+      · injection hlook with heq
+        subst sch
+        exact h.1
+      · exact ih h.2 hlook
+
+theorem scheme_exposure_safe.of_resolve {u : Int} {t : Tyx} {s : Subst}
+    (htri : triangular s) (keys : List Int)
+    (hkey : occurs_in u (resolve t s) = true → mem_int u keys = true) :
+    scheme_exposure_safe u s (Scheme.mk_scheme keys (resolve t s)) := by
+  intro v hv hcondition
+  have hb := output_vars_unbound t s htri v hv
+  rw [resolve_unbound_self v s hb]
+  cases heq : occurs_in u (Tyx.tvar v) with
+  | false => rfl
+  | true =>
+      have huv : u = v := of_decide_eq_true heq
+      subst v
+      cases hcondition with
+      | inl hneq => exact absurd rfl hneq
+      | inr hnot =>
+          rw [hkey hv] at hnot
+          nomatch hnot
+
+/-- Inference below an old key's cutoff preserves its lack of exposure,
+    including in the resolved result. Its raw result also omits the key
+    whenever the input environment omits it. -/
+theorem w_infer_resolution_stable (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
+    (t : Tyx) (s' : Subst) (c' : Int)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    ∀ u, u < c → env_exposure_safe u s e →
+      ResolutionStable u s s' ∧ occurs_in u (resolve t s') = false ∧
+      (mem_int u (env_free_vars e) = false → occurs_in u t = false) := by
+  induction ex generalizing e s c f t s' c' with
+  | eint n =>
+      simp only [w_infer] at h
+      injection h with hw
+      injection hw with ht hsub hc
+      subst ht
+      subst hsub
+      intro u _ _
+      exact ⟨ResolutionStable.refl _ _, by simp only [resolve, occurs_in], fun _ => rfl⟩
+  | evar x =>
+      simp only [w_infer] at h
+      cases hlook : env_lookup x e with
+      | none => rw [hlook] at h; nomatch h
+      | some sch =>
+          rw [hlook] at h
+          simp only [] at h
+          cases sch with
+          | mk_scheme keys body =>
+              cases hinst : instantiate (Scheme.mk_scheme keys body) c with
+              | mk_inst itype next =>
+                  rw [hinst] at h
+                  injection h with hw
+                  injection hw with ht hsub hc
+                  subst ht
+                  subst hsub
+                  intro u huc hsafe
+                  have hscheme := hsafe.lookup x _ hlook
+                  refine ⟨ResolutionStable.refl _ _, ?_, ?_⟩
+                  · cases hout : occurs_in u (resolve itype s) with
+                    | false => rfl
+                    | true =>
+                        obtain ⟨v, hvin, hexposes⟩ := occurs_resolve_source itype s u hout
+                        cases instantiate_output_sharp keys body c next itype v hinst hvin with
+                        | inl hv =>
+                            have hcondition : v ≠ u ∨ mem_int u keys = false := by
+                              by_cases hveq : v = u
+                              · exact Or.inr (hveq ▸ hv.2)
+                              · exact Or.inl hveq
+                            rw [hscheme v hv.1 hcondition] at hexposes
+                            nomatch hexposes
+                        | inr hv =>
+                            rw [fresh_noexp v u c s hs (by omega) huc] at hexposes
+                            nomatch hexposes
+                  · intro hraw
+                    cases hout : occurs_in u itype with
+                    | false => rfl
+                    | true =>
+                        cases instantiate_output_sharp keys body c next itype u hinst hout with
+                        | inl hu =>
+                            have hfree := (mem_scheme_free_vars u keys body).mpr
+                              ⟨mem_free_vars_of_occurs _ _ hu.1, hu.2⟩
+                            rw [mem_env_free_of_lookup e x _ u hlook hfree] at hraw
+                            nomatch hraw
+                        | inr hu => omega
+  | elam x body ih =>
+      simp only [w_infer] at h
+      cases hrec : w_infer (Env.econs x (mono_scheme (Tyx.tvar c)) e) body s (c + 1) f with
+      | none => rw [hrec] at h; nomatch h
+      | some wr =>
+          rw [hrec] at h
+          cases wr with
+          | mk_wresult wt ws wc =>
+              injection h with hw
+              injection hw with ht hsub hc
+              subst ht
+              subst hsub
+              intro u huc hsafe
+              have hcvar : below (c + 1) (Tyx.tvar c) := by
+                intro v hv
+                have heq : v = c := of_decide_eq_true hv
+                omega
+              have hext := env_below_cons (c + 1) x (Tyx.tvar c) e hcvar
+                (env_below_mono c (c + 1) e he (by omega))
+              have hcold := fresh_noexp c u c s hs (by omega) huc
+              have hsafe' : env_exposure_safe u s (Env.econs x (mono_scheme (Tyx.tvar c)) e) := by
+                refine ⟨?_, hsafe⟩
+                intro v hv _
+                have heq : v = c := of_decide_eq_true hv
+                subst v
+                exact hcold
+              obtain ⟨hst, hout, hraw⟩ :=
+                ih _ _ _ _ _ _ _ htri (subst_below_mono c (c + 1) s hs (by omega)) hext hrec u (by omega) hsafe'
+              have htri' := w_infer_triangular _ _ _ _ _ _ _ _ htri hrec
+              have hcnew := hst.2 c hcold
+              refine ⟨hst, ?_, ?_⟩
+              · simp only [resolve, resolve_list, resolve_idem _ _ htri',
+                  occurs_in, occurs_in_list, hcnew, hout, Bool.false_or]
+              · intro hrawin
+                have hrawext : mem_int u (env_free_vars (Env.econs x (mono_scheme (Tyx.tvar c)) e)) = false := by
+                  simp only [mem_env_free_vars_cons, Bool.or_eq_false_iff]
+                  refine ⟨?_, hrawin⟩
+                  rw [mem_scheme_free_mono]
+                  have hne : u ≠ c := by omega
+                  have hne' : c ≠ u := Ne.symm hne
+                  simp [free_vars, mem_int, hne']
+                have hout_raw := hraw hrawext
+                simp only [occurs_in, occurs_in_list, hcnew, hout_raw, Bool.false_or]
+  | eapp ef ea ihf iha =>
+      simp only [w_infer] at h
+      cases hrecf : w_infer e ef s c f with
+      | none => rw [hrecf] at h; nomatch h
+      | some wrf =>
+          rw [hrecf] at h
+          cases wrf with
+          | mk_wresult wtf wsf wcf =>
+              simp only [] at h
+              cases hreca : w_infer e ea wsf wcf f with
+              | none => rw [hreca] at h; nomatch h
+              | some wra =>
+                  rw [hreca] at h
+                  cases wra with
+                  | mk_wresult wta wsa wca =>
+                      simp only [] at h
+                      cases hunify : unify wtf (Tyx.tfun [wta] (Tyx.tvar wca)) wsa f with
+                      | none => rw [hunify] at h; nomatch h
+                      | some fs2 =>
+                          rw [hunify] at h
+                          injection h with hw
+                          injection hw with ht hsub hc
+                          subst ht
+                          subst hsub
+                          intro u huc hsafe
+                          obtain ⟨hlef, _, hwsfb⟩ := w_infer_below _ _ _ _ _ _ _ _ he hs hrecf
+                          have hef := env_below_mono c wcf e he hlef
+                          have htrif := w_infer_triangular _ _ _ _ _ _ _ _ htri hrecf
+                          obtain ⟨hlea, _, hwsab⟩ := w_infer_below _ _ _ _ _ _ _ _ hef hwsfb hreca
+                          have htria := w_infer_triangular _ _ _ _ _ _ _ _ htrif hreca
+                          obtain ⟨hstf, houtf, _⟩ := ihf _ _ _ _ _ _ _ htri hs he hrecf u huc hsafe
+                          obtain ⟨hsta, houta, _⟩ := iha _ _ _ _ _ _ _ htrif hwsfb hef hreca u
+                            (by omega) (hsafe.stable hstf)
+                          have hca := fresh_noexp wca u wca wsa hwsab (by omega) (by omega)
+                          have hright : occurs_in u (resolve (Tyx.tfun [wta] (Tyx.tvar wca)) wsa) = false := by
+                            simp only [resolve, resolve_list, occurs_in, occurs_in_list, houta, hca, Bool.false_or]
+                          have hstu := unify_resolution_stable u wtf _ wsa fs2 f htria hunify
+                            (hsta.type wtf houtf) hright
+                          refine ⟨hstf.trans (hsta.trans hstu), hstu.2 wca hca, ?_⟩
+                          intro _
+                          have hne : u ≠ wca := by omega
+                          simp [occurs_in, hne]
+  | elet x bound body ihv ihb =>
+      simp only [w_infer] at h
+      cases hrecv : w_infer e bound s c f with
+      | none => rw [hrecv] at h; nomatch h
+      | some wrv =>
+          rw [hrecv] at h
+          cases wrv with
+          | mk_wresult wtv wsv wcv =>
+              intro u huc hsafe
+              obtain ⟨hlev, hwtvb, hwsvb⟩ := w_infer_below _ _ _ _ _ _ _ _ he hs hrecv
+              have htriv := w_infer_triangular _ _ _ _ _ _ _ _ htri hrecv
+              obtain ⟨hstv, houtv, _⟩ := ihv _ _ _ _ _ _ _ htri hs he hrecv u huc hsafe
+              let rt := resolve wtv wsv
+              let keys := dedupe_int (filter_not_in (env_free_vars (env_resolve e wsv)) (free_vars rt))
+              have hb : env_below wcv (Env.econs x (Scheme.mk_scheme keys rt) e) :=
+                ⟨below_resolve wcv wtv wsv hwtvb hwsvb, env_below_mono c wcv e he hlev⟩
+              have hsafe' : env_exposure_safe u wsv (Env.econs x (Scheme.mk_scheme keys rt) e) := by
+                refine ⟨scheme_exposure_safe.of_resolve htriv keys ?_, hsafe.stable hstv⟩
+                intro hocc
+                rw [houtv] at hocc
+                nomatch hocc
+              obtain ⟨hstb, houtb, hrawb⟩ := ihb _ _ _ _ _ _ _ htriv hwsvb hb h u
+                (by omega) hsafe'
+              refine ⟨hstv.trans hstb, houtb, ?_⟩
+              intro hraw
+              apply hrawb
+              simp only [mem_env_free_vars_cons, Bool.or_eq_false_iff]
+              refine ⟨?_, hraw⟩
+              cases hfree : mem_int u (scheme_free_vars (Scheme.mk_scheme keys rt)) with
+              | false => rfl
+              | true =>
+                  have hocc := occurs_of_mem_free_vars rt u
+                    ((mem_scheme_free_vars u keys rt).mp hfree).1
+                  change occurs_in u (resolve wtv wsv) = true at hocc
+                  rw [houtv] at hocc
+                  nomatch hocc
+
+theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
+    (t : Tyx) (s' : Subst) (c' : Int)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    ∀ u, u < c → mem_int u (env_free_vars e) = false →
+      mem_int u (env_free_vars (env_resolve e s)) = false → env_quant_absent u e →
+      mem_int u (env_free_vars (env_resolve e s')) = false ∧ occurs_in u t = false := by
+  intro u huc hraw hresolved hquant
+  have hsafe := env_exposure_safe_of_absent u s e hquant hresolved
+  obtain ⟨hst, _, hout⟩ := w_infer_resolution_stable e ex s c f t s' c' htri hs he h u huc hsafe
+  exact ⟨(hsafe.stable hst).not_free, hout hraw⟩
+
+/-- Protected quantifiers are unbound, and free variables cannot expose
+    them. These are precisely the starting conditions for freezing. -/
+theorem env_exposure_safe_of_protected (P : List Int) (e : Env) (s : Subst) (u : Int)
+    (hquant : env_quant_in_P P e)
+    (hunbound : ∀ k, mem_int k P = true → bound_in k s = false)
+    (hfree : ∀ v, mem_int v (env_free_vars e) = true →
+      occurs_in u (resolve (Tyx.tvar v) s) = false) :
+    env_exposure_safe u s e := by
+  induction e with
+  | enil => trivial
+  | econs x sch tail ih =>
+      cases sch with
+      | mk_scheme keys body =>
+          refine ⟨?_, ih hquant.2 ?_⟩
+          · intro v hv hcondition
+            cases hkey : mem_int v keys with
+            | false =>
+                have hvfree := (mem_scheme_free_vars v keys body).mpr
+                  ⟨mem_free_vars_of_occurs _ _ hv, hkey⟩
+                apply hfree
+                simp only [mem_env_free_vars_cons, Bool.or_eq_true_iff]
+                exact Or.inl hvfree
+            | true =>
+                rw [resolve_unbound_self v s (hunbound v (hquant.1 v hkey))]
+                cases heq : occurs_in u (Tyx.tvar v) with
+                | false => rfl
+                | true =>
+                    have huv : u = v := of_decide_eq_true heq
+                    subst v
+                    cases hcondition with
+                    | inl hne => exact absurd rfl hne
+                    | inr hnot =>
+                        rw [hkey] at hnot
+                        nomatch hnot
+          · intro v hv
+            apply hfree
+            simp only [mem_env_free_vars_cons, Bool.or_eq_true_iff]
+            exact Or.inr hv
+
 /-- THE MASTER INVARIANT — the simultaneous induction threading exposure
     freedom and key non-binding through type inference.  conjuncts:
     (1) protected keys stay unbound, (2) env-free variables never expose
     keys, (3) output type variables never expose keys, (4) universal
     preservation: any initially non-exposing variable stays non-exposing. -/
+
 theorem w_infer_master (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
     (t : Tyx) (s' : Subst) (c' : Int)
     (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
@@ -5434,233 +5865,570 @@ theorem w_infer_master (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int
                     have htr : occurs_in u (Tyx.tvar u) = true := decide_eq_true rfl
                     rw [htr] at hcc
                     exact Bool.noConfusion hcc
-              · apply b4
-                · intro k2 hk2
-                  rw [mem_append_int] at hk2
-                  simp only [Bool.or_eq_true_iff] at hk2
-                  cases hk2 with
-                  | inl hkg =>
-                      by_cases huef : mem_int u (env_free_vars e) = true
-                      · exact henvext u (by
-                          rw [mem_env_free_vars_cons]
-                          simp only [Bool.or_eq_true_iff]
-                          exact Or.inr huef) k2 (by
-                          rw [mem_append_int]
-                          simp only [Bool.or_eq_true_iff]
-                          exact Or.inl hkg)
-                      · cases hub : bound_in u wsv with
-                        | false =>
-                            rw [resolve_unbound_self u wsv hub]
-                            simp only [occurs_in]
-                            cases hk2u : decide (k2 = u) with
-                            | false => rfl
-                            | true =>
-                                exfalso
-                                have heq2 : k2 = u := of_decide_eq_true hk2u
-                                rw [heq2] at hkg
-                                exact absurd hkg huG
-                        | true =>
-                            sorry
-                  | inr hkp =>
-                      exact v4 u hu k2 hkp
-                · rw [mem_append_int]
-                  simp only [Bool.or_eq_true_iff]
-                  exact Or.inr hk
+              · by_cases hno :
+                    ∀ k2, mem_int k2 (dedupe_int (filter_not_in (env_free_vars (env_resolve e wsv)) (free_vars (resolve wtv wsv)))) = true →
+                      occurs_in k2 (resolve (Tyx.tvar u) wsv) = false
+                · apply b4
+                  · intro k2 hk2
+                    rw [mem_append_int, Bool.or_eq_true_iff] at hk2
+                    exact hk2.elim (hno k2) (v4 u hu k2)
+                  · rw [mem_append_int, Bool.or_eq_true_iff]
+                    exact Or.inr hk
+                · have hkp : mem_int k (append_int (dedupe_int (filter_not_in (env_free_vars (env_resolve e wsv)) (free_vars (resolve wtv wsv)))) P) = true := by
+                    rw [mem_append_int, Bool.or_eq_true_iff]
+                    exact Or.inr hk
+                  have hsafe := env_exposure_safe_of_protected _ _ wsv k henvq1 hkP'bound
+                    (fun v hv => henvext v hv k hkp)
+                  obtain ⟨hst, _, _⟩ := w_infer_resolution_stable _ bb wsv wcv f t s' c'
+                    htriv hwsvb henv1 h k (hkP'num k hkp) hsafe
+                  exact hst.2 u (v4 u hu k hk)
       · nomatch h
 
-/-- non-participation freezing invariant: a variable below the watermark that is
-    neither raw-env-free nor free in the initial resolved environment never
-    participates in inference — it stays non-resolve-free and out of the output type.
-    this is the N&N-style invariant closing the last master-invariant sorry. -/
-theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
-    (t : Tyx) (s' : Subst) (c' : Int)
+
+theorem env_quant_absent_fresh (P : List Int) (e : Env) (c u : Int)
+    (hnum : ∀ k, mem_int k P = true → k < c)
+    (hquant : env_quant_in_P P e) (hu : c ≤ u) : env_quant_absent u e := by
+  apply env_quant_absent_of_P P e u hquant
+  cases hmem : mem_int u P with
+  | false => rfl
+  | true => have := hnum u hmem; omega
+
+/-- Inference can introduce a fresh variable into an older type only
+    through the free variables of its resolved input environment. -/
+theorem w_infer_old_type_no_exposure (P : List Int) (e : Env) (ex : Expr)
+    (s : Subst) (c : Int) (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
     (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (hnum : ∀ k, mem_int k P = true → k < c)
+    (hquant : env_quant_in_P P e)
+    (hub : ∀ k, mem_int k P = true → bound_in k s = false)
+    (hub' : ∀ k, mem_int k P = true → bound_in k s' = false)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c'))
+    (u : Int) (hu : c ≤ u) (hnotfree : mem_int u (env_free_vars (env_resolve e s')) = false)
+    (old : Tyx) (hold : below c old) :
+    occurs_in u (resolve old s') = false := by
+  have hext := w_infer_extends _ _ _ _ _ _ _ _ htri h
+  have hqu := env_quant_absent_fresh P e c u hnum hquant hu
+  rw [reresolve old s s' hext htri]
+  cases hexposes : occurs_in u (resolve (resolve old s) s') with
+  | false => rfl
+  | true =>
+      obtain ⟨v, hv, hnew⟩ := occurs_resolve_source _ _ _ hexposes
+      have hvc := below_resolve c old s hold hs v hv
+      have hvunb := output_vars_unbound old s htri v hv
+      have hclean_from_unbound (hv' : bound_in v s' = false) : False := by
+        rw [resolve_unbound_self v s' hv'] at hnew
+        have huv : u = v := of_decide_eq_true hnew
+        omega
+      cases hvP : mem_int v P with
+      | true => exact (hclean_from_unbound (hub' v hvP)).elim
+      | false =>
+          cases hvfree : mem_int v (env_free_vars (env_resolve e s)) with
+          | false =>
+              have hvquant := env_quant_absent_of_P P e v hquant hvP
+              have hsafe := env_exposure_safe_of_absent v s e hvquant hvfree
+              obtain ⟨hst, _, _⟩ := w_infer_resolution_stable _ _ _ _ _ _ _ _
+                htri hs he h v hvc hsafe
+              exact (hclean_from_unbound (hst.1 hvunb)).elim
+          | true =>
+              obtain ⟨w, hwfree, hwold⟩ := env_resolve_source_free P e s v hquant hub hvfree
+              have hwnew := occurs_resolve_embed v u (resolve (Tyx.tvar w) s) s' hwold hnew
+              rw [← reresolve (Tyx.tvar w) s s' hext htri] at hwnew
+              have hbad := env_embed_expose w u e s' hwfree hwnew hqu
+              rw [hnotfree] at hbad
+              nomatch hbad
+
+/-- Generalizing a variable seals it inside the scheme. A variable that
+    was already below the starting counter either stays available through
+    the environment or is absent from the resolved inferred type. -/
+theorem w_generalized_fresh (P : List Int) (e : Env) (ex : Expr) (s : Subst)
+    (c : Int) (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (hquant : env_quant_in_P P e)
+    (hclean : ∀ v, occurs_in v t = true → ∀ k, mem_int k P = true →
+      occurs_in k (resolve (Tyx.tvar v) s') = false)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c'))
+    (u : Int) (hout : occurs_in u (resolve t s') = true)
+    (hfree : mem_int u (env_free_vars (env_resolve e s')) = false) : c ≤ u := by
+  have huP : mem_int u P = false := by
+    cases hkey : mem_int u P with
+    | false => rfl
+    | true =>
+        obtain ⟨v, hv, hvout⟩ := occurs_resolve_source _ _ _ hout
+        rw [hclean v hv u hkey] at hvout
+        nomatch hvout
+  by_cases hle : c ≤ u
+  · exact hle
+  have hu : u < c := by omega
+  have htri' := w_infer_triangular _ _ _ _ _ _ _ _ htri h
+  have hext := w_infer_extends _ _ _ _ _ _ _ _ htri h
+  have hbound := output_vars_unbound t s' htri' u hout
+  have hfree_init : mem_int u (env_free_vars (env_resolve e s)) = false := by
+    cases hfree0 : mem_int u (env_free_vars (env_resolve e s)) with
+    | false => rfl
+    | true =>
+        have hbad := env_resolve_free_survives e s s' u hext htri hbound hfree0
+        rw [hfree] at hbad
+        nomatch hbad
+  have hqu := env_quant_absent_of_P P e u hquant huP
+  have hsafe := env_exposure_safe_of_absent u s e hqu hfree_init
+  obtain ⟨_, hbad, _⟩ := w_infer_resolution_stable _ _ _ _ _ _ _ _ htri hs he h u hu hsafe
+  rw [hbad] at hout
+  nomatch hout
+
+
+private structure ProtectedEnv (P : List Int) (e : Env) (s : Subst) (c : Int) : Prop where
+  unbound : ∀ u, mem_int u P = true → bound_in u s = false
+  below : ∀ u, mem_int u P = true → u < c
+  quantified : env_quant_in_P P e
+  noExposure : ∀ v, mem_int v (env_free_vars e) = true → ∀ u, mem_int u P = true →
+    occurs_in u (resolve (Tyx.tvar v) s) = false
+
+private theorem ProtectedEnv.at_stable {P : List Int} {e : Env} {s s' : Subst} {c : Int}
+    (h : ProtectedEnv P e s c)
+    (hstable : ∀ u, mem_int u P = true → ResolutionStable u s s') :
+    ProtectedEnv P e s' c :=
+  ⟨fun u hu => (hstable u hu).1 (h.unbound u hu), h.below, h.quantified,
+    fun v hv u hu => (hstable u hu).2 v (h.noExposure v hv u hu)⟩
+
+private theorem ProtectedEnv.infer {P : List Int} {e : Env} {ex : Expr}
+    {s s' : Subst} {c c' : Int} {f : Fuel} {t : Tyx}
+    (hp : ProtectedEnv P e s c) (htri : triangular s) (hs : subst_below c s)
+    (he : env_below c e) (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    ProtectedEnv P e s' c' ∧
+    (∀ v, occurs_in v t = true → ∀ k, mem_int k P = true →
+      occurs_in k (resolve (Tyx.tvar v) s') = false) ∧
+    (∀ k, mem_int k P = true → ResolutionStable k s s') := by
+  obtain ⟨hub, henv, hout, _⟩ := w_infer_master P e ex s c f t s' c'
+    htri hs he hp.unbound hp.below hp.quantified hp.noExposure h
+  obtain ⟨hmono, _, _⟩ := w_infer_below e ex s c f t s' c' he hs h
+  exact ⟨⟨hub, fun u hu => by have := hp.below u hu; omega, hp.quantified, henv⟩, hout,
+    fun u hu =>
+      (w_infer_resolution_stable e ex s c f t s' c' htri hs he h u (hp.below u hu)
+        (env_exposure_safe_of_protected P e s u hp.quantified hp.unbound
+          (fun v hv => hp.noExposure v hv u hu))).1⟩
+
+
+private abbrev generalization_keys (e : Env) (t : Tyx) (s : Subst) : List Int :=
+  dedupe_int (filter_not_in (env_free_vars (env_resolve e s)) (free_vars (resolve t s)))
+
+private theorem mem_generalization_keys (e : Env) (t : Tyx) (s : Subst) (u : Int) :
+    mem_int u (generalization_keys e t s) = true ↔
+      occurs_in u (resolve t s) = true ∧ mem_int u (env_free_vars (env_resolve e s)) = false :=
+  mem_generalize_svars _ _ _
+
+private theorem generalization_free (e : Env) (t : Tyx) (s : Subst) (u : Int)
+    (hu : mem_int u (scheme_free_vars (Scheme.mk_scheme (generalization_keys e t s) (resolve t s))) = true) :
+    mem_int u (env_free_vars (env_resolve e s)) = true := by
+  obtain ⟨hb, hq⟩ := (mem_scheme_free_vars u _ _).mp hu
+  cases he : mem_int u (env_free_vars (env_resolve e s)) with
+  | true => rfl
+  | false =>
+      have hm := (mem_generalization_keys e t s u).mpr ⟨occurs_of_mem_free_vars _ _ hb, he⟩
+      rw [hq] at hm
+      nomatch hm
+
+private theorem ProtectedEnv.lambda {P : List Int} {e : Env} {s : Subst} {c : Int}
+    (hp : ProtectedEnv P e s c) (hs : subst_below c s) (x : Int) :
+    ProtectedEnv P (Env.econs x (mono_scheme (Tyx.tvar c)) e) s (c + 1) := by
+  refine ⟨hp.unbound, fun u hu => by have := hp.below u hu; omega, ⟨?_, hp.quantified⟩, ?_⟩
+  · intro u hu
+    nomatch hu
+  · intro v hv u hu
+    simp only [mem_env_free_vars_cons, Bool.or_eq_true_iff] at hv
+    cases hv with
+    | inr ht => exact hp.noExposure v ht u hu
+    | inl hh =>
+        rw [mem_scheme_free_mono] at hh
+        have hv' : v = c := of_decide_eq_true (occurs_of_mem_free_vars _ _ hh)
+        subst v
+        exact fresh_noexp c u c s hs (by omega) (hp.below u hu)
+
+private theorem ProtectedEnv.extend_scheme {P : List Int} {e : Env} {s : Subst} {c : Int}
+    (hp : ProtectedEnv P e s c) (hs : subst_below c s) (htri : triangular s)
+    (x : Int) (t : Tyx) (ht : Unify.below c t) :
+    ProtectedEnv (append_int (generalization_keys e t s) P)
+      (Env.econs x (Scheme.mk_scheme (generalization_keys e t s) (resolve t s)) e) s c := by
+  have hbound (u : Int) (hu : mem_int u (generalization_keys e t s) = true) :
+      bound_in u s = false :=
+    output_vars_unbound t s htri u ((mem_generalization_keys e t s u).mp hu).1
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro u hu
+    rw [mem_append_int, Bool.or_eq_true_iff] at hu
+    exact hu.elim (hbound u) (hp.unbound u)
+  · intro u hu
+    rw [mem_append_int, Bool.or_eq_true_iff] at hu
+    exact hu.elim (fun hq => below_resolve c t s ht hs u ((mem_generalization_keys e t s u).mp hq).1) (hp.below u)
+  · constructor
+    · intro u hu
+      rw [mem_append_int, Bool.or_eq_true_iff]
+      exact Or.inl hu
+    · apply env_quant_in_P_mono P _ e _ hp.quantified
+      intro u hu
+      rw [mem_append_int, Bool.or_eq_true_iff]
+      exact Or.inr hu
+  · intro v hv u hu
+    simp only [mem_env_free_vars_cons, Bool.or_eq_true_iff] at hv
+    rw [mem_append_int, Bool.or_eq_true_iff] at hu
+    cases hv with
+    | inl hh =>
+        obtain ⟨htv, hvkey⟩ := (mem_scheme_free_vars v _ _).mp hh
+        have hvocc := occurs_of_mem_free_vars _ _ htv
+        have hvbound := output_vars_unbound t s htri v hvocc
+        rw [resolve_unbound_self v s hvbound]
+        cases heq : occurs_in u (Tyx.tvar v) with
+        | false => rfl
+        | true =>
+            have huv : u = v := of_decide_eq_true heq
+            subst u
+            cases hu with
+            | inl hk => rw [hvkey] at hk; nomatch hk
+            | inr hk =>
+                exact (env_P_not_free_in_resolve P e s v hk hp.unbound hp.quantified hp.noExposure
+                  (generalization_free e t s v hh)).elim
+    | inr ht =>
+        cases hu with
+        | inr hk => exact hp.noExposure v ht u hk
+        | inl hk =>
+            cases hP : mem_int u P with
+            | true => exact hp.noExposure v ht u hP
+            | false =>
+                cases hexposes : occurs_in u (resolve (Tyx.tvar v) s) with
+                | false => rfl
+                | true =>
+                    have hfree := env_embed_expose v u e s ht hexposes
+                      (env_quant_absent_of_P P e u hp.quantified hP)
+                    have hno := ((mem_generalization_keys e t s u).mp hk).2
+                    rw [hfree] at hno
+                    nomatch hno
+
+private theorem env_quant_in_P_lookup (P : List Int) (e : Env) (x : Int)
+    (keys : List Int) (body : Tyx) (hq : env_quant_in_P P e)
+    (hlook : env_lookup x e = some (Scheme.mk_scheme keys body)) :
+    ∀ k, mem_int k keys = true → mem_int k P = true := by
+  induction e with
+  | enil => nomatch hlook
+  | econs y sch tail ih =>
+      cases sch with
+      | mk_scheme ys tbody =>
+          simp only [env_lookup] at hlook
+          split at hlook
+          · injection hlook with heq
+            injection heq with hkeys _
+            subst ys
+            exact hq.1
+          · exact ih hq.2 hlook
+
+private theorem ProtectedEnv.apart_lookup {P : List Int} {e : Env} {s : Subst} {c : Int}
+    (hp : ProtectedEnv P e s c) (x : Int) (keys : List Int) (body : Tyx)
+    (hlook : env_lookup x e = some (Scheme.mk_scheme keys body)) : scheme_apart s keys body := by
+  have hq := env_quant_in_P_lookup P e x keys body hp.quantified hlook
+  refine ⟨fun k hk => hp.unbound k (hq k hk), ?_⟩
+  intro v hv hvkey k hk
+  have hf := (mem_scheme_free_vars v keys body).mpr ⟨mem_free_vars_of_occurs _ _ hv, hvkey⟩
+  exact hp.noExposure v (mem_env_free_of_lookup e x _ v hlook hf) k (hq k hk)
+
+private theorem scheme_apart_resolved {s : Subst} {keys : List Int} {body : Tyx}
+    (htri : triangular s) (hub : ∀ k, mem_int k keys = true → bound_in k s = false) :
+    scheme_apart s keys (resolve body s) := by
+  refine ⟨hub, ?_⟩
+  intro v hv hvkey k hk
+  rw [resolve_unbound_self v s (output_vars_unbound body s htri v hv)]
+  cases heq : occurs_in k (Tyx.tvar v) with
+  | false => rfl
+  | true =>
+      have hkv : k = v := of_decide_eq_true heq
+      subst k
+      rw [hvkey] at hk
+      nomatch hk
+
+
+private structure HiddenVariable (u : Int) (e : Env) (t : Tyx) (s : Subst) : Prop where
+  unbound : bound_in u s = false
+  unquantified : env_quant_absent u e
+  absentEnv : mem_int u (env_free_vars (env_resolve e s)) = false
+  absentType : occurs_in u (resolve t s) = false
+
+private def SoundContinuation (P : List Int) (e : Env) (t : Tyx) (s : Subst)
+    (c c' : Int) (target : Subst) : Prop :=
+  (∀ u, mem_int u P = true → ResolutionStable u s target) ∧
+  (∀ u, c ≤ u → u < c' → HiddenVariable u e t s → ResolutionStable u s target)
+
+private theorem resolution_env_tail (u x : Int) (keys : List Int) (t : Tyx) (e : Env) (s : Subst)
+    (h : mem_int u (env_free_vars (env_resolve (Env.econs x (Scheme.mk_scheme keys t) e) s)) = false) :
+    mem_int u (env_free_vars (env_resolve e s)) = false := by
+  simp only [env_resolve, mem_env_free_vars_cons, Bool.or_eq_false_iff] at h
+  exact h.2
+
+private theorem app_stable {u c : Int} {sf sa : Subst} {wtf wta : Tyx} {f : Fuel}
+    (htri : triangular sf) (hs : subst_below c sf) (huc : u < c)
+    (hf : occurs_in u (resolve wtf sf) = false) (ha : occurs_in u (resolve wta sf) = false)
+    (h : unify wtf (Tyx.tfun [wta] (Tyx.tvar c)) sf f = some sa) :
+    ResolutionStable u sf sa ∧ occurs_in u (resolve (Tyx.tvar c) sa) = false := by
+  have hc := fresh_noexp c u c sf hs (by omega) huc
+  have hr : occurs_in u (resolve (Tyx.tfun [wta] (Tyx.tvar c)) sf) = false := by
+    simp only [resolve, resolve_list, occurs_in, occurs_in_list, ha, hc, Bool.false_or]
+  have hstable := unify_resolution_stable u wtf _ sf sa f htri h hf hr
+  exact ⟨hstable, hstable.2 c hc⟩
+
+/-- Inference remains sound after extensions that preserve the variables
+    hidden by local lets and the quantifiers of the input environment. -/
+private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
+    (s : Subst) (c : Int) (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
+    (target : Subst)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (hp : ProtectedEnv P e s c) (htri_target : triangular target)
+    (hfuture : Extends target s') (hstable : SoundContinuation P e t s' c c' target)
     (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
-    ∀ u, u < c → mem_int u (env_free_vars e) = false →
-      mem_int u (env_free_vars (env_resolve e s)) = false → env_quant_absent u e →
-      mem_int u (env_free_vars (env_resolve e s')) = false ∧ occurs_in u t = false := by
-  induction ex generalizing e s c f t s' c' with
+    HasTypeA target (env_resolve e target) ex (resolve t target) := by
+  induction ex generalizing P e s c f t s' c' with
   | eint n =>
       simp only [w_infer] at h
       injection h with hw
-      injection hw with ht hs2 hc2
-      subst ht
-      subst hs2
-      intro u hu1 hu2 hu3 hqa
-      refine ⟨hu3, ?_⟩
-      simp only [occurs_in]
+      injection hw with ht _ _
+      subst t
+      simp only [resolve]
+      exact HasTypeA.ta_int _ _
   | evar x =>
       simp only [w_infer] at h
       cases hlook : env_lookup x e with
-      | none =>
-          rw [hlook] at h
-          nomatch h
+      | none => rw [hlook] at h; nomatch h
       | some sch =>
           rw [hlook] at h
           simp only [] at h
           cases sch with
-          | mk_scheme svars body =>
-              cases hinst : instantiate (Scheme.mk_scheme svars body) c with
-              | mk_inst itype next =>
+          | mk_scheme keys body =>
+              cases hinst : instantiate (Scheme.mk_scheme keys body) c with
+              | mk_inst ty next =>
                   rw [hinst] at h
-                  simp only [] at h
                   injection h with hw
-                  injection hw with ht hs2 hc2
-                  subst ht
-                  subst hs2
-                  intro u hu1 hu2 hu3 hqa
-                  refine ⟨hu3, ?_⟩
-                  cases hocc : occurs_in u itype with
-                  | false => rfl
-                  | true =>
-                      exfalso
-                      cases instantiate_output_sharp svars body c next itype u hinst hocc with
-                      | inl hl =>
-                          have hfree : mem_int u (free_vars body) = true :=
-                            mem_free_vars_of_occurs body u hl.1
-                          have hsf : mem_int u (scheme_free_vars (Scheme.mk_scheme svars body)) = true :=
-                            (mem_scheme_free_vars u svars body).mpr ⟨hfree, hl.2⟩
-                          have hef := mem_env_free_of_lookup e x _ u hlook hsf
-                          rw [hef] at hu2
-                          nomatch hu2
-                      | inr hr =>
-                          omega
-  | elam x2 body2 ih =>
+                  injection hw with ht hsub _
+                  subst t
+                  subst s'
+                  have hapart := (hp.at_stable hstable.1).apart_lookup x keys body hlook
+                  obtain ⟨rs, hrs, _, hcommute⟩ := instantiate_resolve_commute_refined
+                    keys body c ty next target hinst hapart.1 hapart.2
+                  refine HasTypeA.ta_var _ _ keys (resolve body target) _ (env_lookup_resolve _ _ _ _ _ hlook)
+                    ⟨map_vals (fun t => resolve t target) rs, ?_, hcommute.symm⟩ (scheme_apart_resolved htri_target hapart.1)
+                  intro k hk
+                  rw [map_vals_bound] at hk
+                  exact build_renaming_keys _ _ _ _ _ hrs hk
+  | elam x body ih =>
       simp only [w_infer] at h
-      cases hrec : w_infer (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) body2 s (c + 1) f with
-      | none =>
-          rw [hrec] at h
-          nomatch h
+      cases hrec : w_infer (Env.econs x (mono_scheme (Tyx.tvar c)) e) body s (c + 1) f with
+      | none => rw [hrec] at h; nomatch h
       | some wr =>
           rw [hrec] at h
           cases wr with
           | mk_wresult wt ws wc =>
-              simp only [] at h
               injection h with hw
-              injection hw with ht hs2 hc2
-              subst ht
-              subst hs2
-              intro u hu1 hu2 hu3 hqa
-              have hu1b : u < c + 1 := by omega
-              have hu2b : mem_int u (env_free_vars (Env.econs x2 (mono_scheme (Tyx.tvar c)) e)) = false := by
-                rw [mem_env_free_vars_cons]
-                simp only [Bool.or_eq_false_iff]
-                refine ⟨?_, hu2⟩
-                cases hsc : mem_int u (scheme_free_vars (mono_scheme (Tyx.tvar c))) with
-                | false => rfl
-                | true =>
-                    exfalso
-                    have huc : u = c := mem_mono_tvar_scheme u c hsc
-                    omega
-              have hu3b : mem_int u (env_free_vars (env_resolve (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) s)) = false := by
-                have hcres : resolve (Tyx.tvar c) s = Tyx.tvar c :=
-                  resolve_unbound_self c s (subst_below_unbound c s c hs (Int.le_refl c))
-                simp only [env_resolve, env_free_vars, mem_append_int, Bool.or_eq_false_iff, mono_scheme]
-                rw [hcres]
-                refine ⟨?_, hu3⟩
-                cases hsc : mem_int u (scheme_free_vars (Scheme.mk_scheme [] (Tyx.tvar c))) with
-                | false => rfl
-                | true =>
-                    exfalso
-                    have huc : u = c := mem_mono_tvar_scheme u c hsc
-                    omega
-              have he2 : env_below (c + 1) (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
-                apply env_below_cons
-                · intro v hv
-                  simp only [occurs_in] at hv
-                  have hvc : v = c := of_decide_eq_true hv
-                  subst hvc
-                  omega
-                · exact env_below_mono c (c + 1) e he (by omega)
-              have hqab : env_quant_absent u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
-                simp only [env_quant_absent, mono_scheme]
-                exact ⟨rfl, hqa⟩
-              obtain ⟨ih1, ih2⟩ := ih _ _ _ _ _ _ _ htri (subst_below_mono c (c + 1) s hs (by omega)) he2 hrec u hu1b hu2b hu3b hqab
-              have ih1e : mem_int u (env_free_vars (env_resolve e ws)) = false := by
-                simp only [env_resolve, env_free_vars, mem_append_int, Bool.or_eq_false_iff] at ih1
-                exact ih1.2
-              refine ⟨ih1e, ?_⟩
-              cases hocc : occurs_in u (Tyx.tfun [resolve (Tyx.tvar c) ws] wt) with
-              | false => rfl
-              | true =>
-                  exfalso
-                  simp only [occurs_in, occurs_in_list, Bool.or_false, Bool.or_eq_true_iff] at hocc
-                  cases hocc with
-                  | inl huc2 =>
-                      have hcfr : mem_int c (env_free_vars (Env.econs x2 (mono_scheme (Tyx.tvar c)) e)) = true := by
-                        rw [mem_env_free_vars_cons]
-                        simp only [Bool.or_eq_true_iff]
-                        left
-                        have hccf : mem_int c (scheme_free_vars (mono_scheme (Tyx.tvar c))) = true := by
-                          have hff : mem_int c (free_vars (Tyx.tvar c)) = true := by
-                            simp only [free_vars, mem_int]
-                            rfl
-                          exact (mem_scheme_free_vars c [] (Tyx.tvar c)).mpr ⟨hff, rfl⟩
-                        exact hccf
-                      have huqa : env_quant_absent u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
-                        simp only [env_quant_absent, mono_scheme]
-                        exact ⟨rfl, hqa⟩
-                      have hbad := env_embed_expose c u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) ws hcfr huc2 huqa
-                      rw [hbad] at ih1
-                      nomatch ih1
-                  | inr hwt =>
-                      rw [hwt] at ih2
-                      nomatch ih2
+              injection hw with ht hsub hc
+              subst t
+              subst s'
+              subst c'
+              have he' := env_below_cons (c + 1) x (Tyx.tvar c) e
+                (by intro v hv; have hv' : v = c := of_decide_eq_true hv; omega)
+                (env_below_mono c (c + 1) e he (by omega))
+              have htri' := w_infer_triangular _ _ _ _ _ _ _ _ htri hrec
+              have hstable' : SoundContinuation P (Env.econs x (mono_scheme (Tyx.tvar c)) e)
+                  wt ws (c + 1) wc target := by
+                refine ⟨hstable.1, ?_⟩
+                intro u hu hw hhidden
+                apply hstable.2 u (by omega) hw
+                have henv := hhidden.absentEnv
+                simp only [mono_scheme, env_resolve, mem_env_free_vars_cons, Bool.or_eq_false_iff] at henv
+                have hdomain := henv.1
+                rw [← mono_scheme, mem_scheme_free_mono] at hdomain
+                have hdom : occurs_in u (resolve (Tyx.tvar c) ws) = false := by
+                  rw [occurs_mem_free_vars]
+                  exact hdomain
+                refine ⟨hhidden.unbound, hhidden.unquantified.2, henv.2, ?_⟩
+                simp only [resolve, resolve_list, resolve_idem _ _ htri',
+                  occurs_in, occurs_in_list, hdom, hhidden.absentType, Bool.false_or]
+              have hbody := ih _ _ _ _ _ _ _ _ htri
+                (subst_below_mono c (c + 1) s hs (by omega)) he' (hp.lambda hs x) hfuture hstable' hrec
+              rw [show resolve (Tyx.tfun [resolve (Tyx.tvar c) ws] wt) target =
+                  Tyx.tfun [resolve (Tyx.tvar c) target] (resolve wt target) by
+                simp only [resolve, resolve_list]
+                rw [← reresolve (Tyx.tvar c) ws target hfuture htri']]
+              exact HasTypeA.ta_lam _ _ _ _ _ hbody
   | eapp ef ea ihf iha =>
       simp only [w_infer] at h
       cases hrecf : w_infer e ef s c f with
-      | none =>
-          rw [hrecf] at h
-          nomatch h
+      | none => rw [hrecf] at h; nomatch h
       | some wrf =>
           rw [hrecf] at h
           cases wrf with
           | mk_wresult wtf wsf wcf =>
               simp only [] at h
               cases hreca : w_infer e ea wsf wcf f with
-              | none =>
-                  rw [hreca] at h
-                  nomatch h
+              | none => rw [hreca] at h; nomatch h
               | some wra =>
                   rw [hreca] at h
                   cases wra with
                   | mk_wresult wta wsa wca =>
                       simp only [] at h
-                      cases hu2 : unify wtf (Tyx.tfun [wta] (Tyx.tvar wca)) wsa f with
-                      | none =>
-                          rw [hu2] at h
-                          nomatch h
+                      cases hu : unify wtf (Tyx.tfun [wta] (Tyx.tvar wca)) wsa f with
+                      | none => rw [hu] at h; nomatch h
                       | some fs2 =>
-                          rw [hu2] at h
-                          simp only [] at h
+                          rw [hu] at h
                           injection h with hw
-                          injection hw with ht hs2 hc2
-                          subst ht
-                          subst hs2
-                          intro u hu1 hu2e hu3e hqa
-                          have htri1 : triangular wsf :=
-                            w_infer_triangular _ _ _ _ _ _ _ _ htri hrecf
-                          obtain ⟨hlef, hwtfb, hwsfb⟩ :=
-                            w_infer_below e ef s c f wtf wsf wcf he hs hrecf
-                          have hu1f : u < wcf := by omega
-                          obtain ⟨hf1, hf2⟩ := ihf _ _ _ _ _ _ _ htri hs he hrecf u hu1 hu2e hu3e hqa
-                          obtain ⟨hlea, hwtab, hwsab⟩ :=
-                            w_infer_below e ea wsf wcf f wta wsa wca
-                              (env_below_mono c wcf e he hlef) hwsfb hreca
-                          have htri2 : triangular wsa :=
-                            w_infer_triangular _ _ _ _ _ _ _ _ htri1 hreca
-                          obtain ⟨ha1, ha2⟩ := iha _ _ _ _ _ _ _ htri1 hwsfb
-                            (env_below_mono c wcf e he hlef) hreca u hu1f hu2e hf1 hqa
-                          refine ⟨?_, ?_⟩
-                          · sorry
-                          · cases hocc : occurs_in u (Tyx.tvar wca) with
+                          injection hw with ht hsub hc
+                          subst t
+                          subst s'
+                          subst c'
+                          obtain ⟨hlef, hwtfb, hwsfb⟩ := w_infer_below _ _ _ _ _ _ _ _ he hs hrecf
+                          have hef := env_below_mono c wcf e he hlef
+                          have htrif := w_infer_triangular _ _ _ _ _ _ _ _ htri hrecf
+                          obtain ⟨hlea, _, hwsab⟩ := w_infer_below _ _ _ _ _ _ _ _ hef hwsfb hreca
+                          have htria := w_infer_triangular _ _ _ _ _ _ _ _ htrif hreca
+                          have hexta := w_infer_extends _ _ _ _ _ _ _ _ htrif hreca
+                          have hextu := (unify_extends f).1 _ _ _ _ hu
+                          have hftarget := extends_trans (extends_trans hfuture hextu) hexta
+                          have hatarget := extends_trans hfuture hextu
+                          obtain ⟨hpf, houtf, _⟩ := hp.infer htri hs he hrecf
+                          obtain ⟨hpa, houta, hstab_a⟩ := hpf.infer htrif hwsfb hef hreca
+                          have hclean_of_output (ty : Tyx) (su : Subst) (u : Int)
+                              (hclean : ∀ v, occurs_in v ty = true →
+                                occurs_in u (resolve (Tyx.tvar v) su) = false) :
+                              occurs_in u (resolve ty su) = false := by
+                            cases hocc : occurs_in u (resolve ty su) with
                             | false => rfl
                             | true =>
-                                exfalso
-                                simp only [occurs_in] at hocc
-                                have huc : u = wca := of_decide_eq_true hocc
-                                omega
-  | elet x2 bv bb ihl ihr =>
-      sorry
+                                obtain ⟨v, hv, hv'⟩ := occurs_resolve_source _ _ _ hocc
+                                rw [hclean v hv] at hv'
+                                nomatch hv'
+                          have hkeyu (u : Int) (hmem : mem_int u P = true) : ResolutionStable u wsa fs2 := by
+                            have hfc := hclean_of_output wtf wsf u (fun v hv => houtf v hv u hmem)
+                            have hac := hclean_of_output wta wsa u (fun v hv => houta v hv u hmem)
+                            exact (app_stable htria hwsab (hpa.below u hmem)
+                              ((hstab_a u hmem).type wtf hfc) hac hu).1
+                          have hhiddenu (u : Int) (hcu : c ≤ u) (hua : u < wca)
+                              (hbound : bound_in u wsa = false) (hqu : env_quant_absent u e)
+                              (hsafe : env_exposure_safe u wsa e)
+                              (hfc : occurs_in u (resolve wtf wsa) = false)
+                              (hac : occurs_in u (resolve wta wsa) = false) :
+                              ResolutionStable u wsa target := by
+                            obtain ⟨hst, hout⟩ := app_stable htria hwsab hua hfc hac hu
+                            apply hst.trans
+                            exact hstable.2 u hcu (by omega)
+                              ⟨hst.1 hbound, hqu, (hsafe.stable hst).not_free, hout⟩
+                          have hfut_f : SoundContinuation P e wtf wsf c wcf target := by
+                            refine ⟨fun u hmem => (hstab_a u hmem).trans
+                              ((hkeyu u hmem).trans (hstable.1 u hmem)), ?_⟩
+                            intro u hcu huf hhidden
+                            have hsafe := env_exposure_safe_of_absent u wsf e hhidden.unquantified hhidden.absentEnv
+                            obtain ⟨hst, hac, _⟩ := w_infer_resolution_stable e ea wsf wcf f wta wsa wca
+                              htrif hwsfb hef hreca u huf hsafe
+                            exact hst.trans (hhiddenu u hcu (by omega) (hst.1 hhidden.unbound)
+                              hhidden.unquantified (hsafe.stable hst) (hst.type wtf hhidden.absentType) hac)
+                          have hfut_a : SoundContinuation P e wta wsa wcf wca target := by
+                            refine ⟨fun u hmem => (hkeyu u hmem).trans (hstable.1 u hmem), ?_⟩
+                            intro u hfu hua hhidden
+                            have hfc := w_infer_old_type_no_exposure P e ea wsf wcf f wta wsa wca
+                              htrif hwsfb hef hpf.below hpf.quantified hpf.unbound hpa.unbound hreca
+                              u hfu hhidden.absentEnv wtf hwtfb
+                            exact hhiddenu u (by omega) hua hhidden.unbound hhidden.unquantified
+                              (env_exposure_safe_of_absent u wsa e hhidden.unquantified hhidden.absentEnv)
+                              hfc hhidden.absentType
+                          have hf_typed := ihf _ _ _ _ _ _ _ _ htri hs he hp hftarget hfut_f hrecf
+                          have ha_typed := iha _ _ _ _ _ _ _ _ htrif hwsfb hef hpf hatarget hfut_a hreca
+                          have hsound := (unify_sound f).1 wtf _ wsa fs2 htria hu
+                          have hsound' := extends_preserve _ _ fs2 target hfuture hsound
+                          simp only [resolve, resolve_list] at hsound'
+                          rw [hsound'] at hf_typed
+                          exact HasTypeA.ta_app _ _ _ _ _ hf_typed ha_typed
+  | elet x bound body ihv ihb =>
+      simp only [w_infer] at h
+      cases hrecv : w_infer e bound s c f with
+      | none => rw [hrecv] at h; nomatch h
+      | some wrv =>
+          rw [hrecv] at h
+          cases wrv with
+          | mk_wresult wtv wsv wcv =>
+              let keys := generalization_keys e wtv wsv
+              let bodyEnv := Env.econs x (Scheme.mk_scheme keys (resolve wtv wsv)) e
+              change w_infer bodyEnv body wsv wcv f = some (Wresult.mk_wresult t s' c') at h
+              obtain ⟨hlev, hwtvb, hwsvb⟩ := w_infer_below _ _ _ _ _ _ _ _ he hs hrecv
+              have htriv := w_infer_triangular _ _ _ _ _ _ _ _ htri hrecv
+              have henvb : env_below wcv bodyEnv :=
+                ⟨below_resolve _ _ _ hwtvb hwsvb, env_below_mono c wcv e he hlev⟩
+              obtain ⟨hleb, _, _⟩ := w_infer_below _ _ _ _ _ _ _ _ henvb hwsvb h
+              obtain ⟨hpv, houtv, _⟩ := hp.infer htri hs he hrecv
+              have hpb : ProtectedEnv (append_int keys P) bodyEnv wsv wcv :=
+                hpv.extend_scheme hwsvb htriv x wtv hwtvb
+              obtain ⟨_, _, hstb⟩ := hpb.infer htriv hwsvb henvb h
+              have hto_v := extends_trans hfuture (w_infer_extends _ _ _ _ _ _ _ _ htriv h)
+              have hp_append (u : Int) (hu : mem_int u P = true) :
+                  mem_int u (append_int keys P) = true := by
+                rw [mem_append_int, Bool.or_eq_true_iff]
+                exact Or.inr hu
+              have hg_append (u : Int) (hu : mem_int u keys = true) :
+                  mem_int u (append_int keys P) = true := by
+                rw [mem_append_int, Bool.or_eq_true_iff]
+                exact Or.inl hu
+              have hgen_hidden (u : Int) (hu : mem_int u keys = true) :
+                  ResolutionStable u wsv s' ∧ ResolutionStable u s' target := by
+                obtain ⟨hou, hfree⟩ := (mem_generalization_keys e wtv wsv u).mp hu
+                have hcu := w_generalized_fresh P e bound s c f wtv wsv wcv
+                  htri hs he hp.quantified houtv hrecv u hou hfree
+                have huc := hpb.below u (hg_append u hu)
+                have hsafe := env_exposure_safe_of_protected _ bodyEnv wsv u
+                  hpb.quantified hpb.unbound (fun v hv => hpb.noExposure v hv u (hg_append u hu))
+                obtain ⟨hst, hout, _⟩ := w_infer_resolution_stable bodyEnv body wsv wcv f t s' c'
+                  htriv hwsvb henvb h u huc hsafe
+                refine ⟨hst, hstable.2 u hcu (by omega) ?_⟩
+                exact ⟨hst.1 (hpb.unbound u (hg_append u hu)),
+                  env_quant_absent_fresh P e c u hp.below hp.quantified hcu,
+                  resolution_env_tail _ _ _ _ _ _ (hsafe.stable hst).not_free, hout⟩
+              have hfut_v : SoundContinuation P e wtv wsv c wcv target := by
+                refine ⟨fun u hu => (hstb u (hp_append u hu)).trans (hstable.1 u hu), ?_⟩
+                intro u hcu huc hhidden
+                have hsafe : env_exposure_safe u wsv bodyEnv := by
+                  refine ⟨scheme_exposure_safe.of_resolve htriv keys ?_,
+                    env_exposure_safe_of_absent u wsv e hhidden.unquantified hhidden.absentEnv⟩
+                  intro hocc
+                  have hh := hhidden.absentType
+                  rw [hh] at hocc
+                  nomatch hocc
+                obtain ⟨hst, hout, _⟩ := w_infer_resolution_stable bodyEnv body wsv wcv f t s' c'
+                  htriv hwsvb henvb h u huc hsafe
+                apply hst.trans
+                exact hstable.2 u hcu (by omega) ⟨hst.1 hhidden.unbound, hhidden.unquantified,
+                  resolution_env_tail _ _ _ _ _ _ (hsafe.stable hst).not_free, hout⟩
+              have hfut_b : SoundContinuation (append_int keys P) bodyEnv t s' wcv c' target := by
+                refine ⟨?_, ?_⟩
+                · intro u hu
+                  rw [mem_append_int, Bool.or_eq_true_iff] at hu
+                  exact hu.elim (fun hkey => (hgen_hidden u hkey).2) (hstable.1 u)
+                · intro u hcu huc hhidden
+                  exact hstable.2 u (by omega) huc ⟨hhidden.unbound, hhidden.unquantified.2,
+                    resolution_env_tail _ _ _ _ _ _ hhidden.absentEnv, hhidden.absentType⟩
+              have hvalue := ihv _ _ _ _ _ _ _ _ htri hs he hp hto_v hfut_v hrecv
+              have hbody := ihb _ _ _ _ _ _ _ _ htriv hwsvb henvb hpb hfuture hfut_b h
+              change HasTypeA target (Env.econs x (Scheme.mk_scheme keys (resolve (resolve wtv wsv) target))
+                (env_resolve e target)) body (resolve t target) at hbody
+              rw [← reresolve wtv wsv target hto_v htriv] at hbody
+              exact HasTypeA.ta_let _ _ _ _ _ _ _ hvalue hbody
+                (scheme_apart_resolved htri_target (fun u hu =>
+                  ((hgen_hidden u hu).1.trans (hgen_hidden u hu).2).1 (hpb.unbound u (hg_append u hu))))
+
+/-- Successful Algorithm W inference gives a declarative typing for all
+    expressions, including polymorphic lets, under the final substitution. -/
+theorem w_sound_full (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int)
+    (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (hkbound : ∀ k, mem_int k P = true → bound_in k s = false)
+    (hknum : ∀ k, mem_int k P = true → k < c)
+    (hquant : env_quant_in_P P e)
+    (henv : ∀ v, mem_int v (env_free_vars e) = true → ∀ k, mem_int k P = true →
+      occurs_in k (resolve (Tyx.tvar v) s) = false)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    HasType (env_resolve e s') ex (resolve t s') := by
+  have htri' := w_infer_triangular _ _ _ _ _ _ _ _ htri h
+  have htyped := w_sound_annotated P e ex s c f t s' c' s' htri hs he ⟨hkbound, hknum, hquant, henv⟩
+    htri' (Extends.refl s') ⟨(fun u _ => ResolutionStable.refl u s'),
+      (fun u _ _ _ => ResolutionStable.refl u s')⟩ h
+  have hresolved := has_type_subst_strong s' htyped htri'
+  rwa [env_reresolve e s' s' (Extends.refl s') htri', resolve_idem _ _ htri'] at hresolved
 
 end Unify
