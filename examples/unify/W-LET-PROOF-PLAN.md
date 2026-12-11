@@ -1,107 +1,86 @@
-# The let-generalization soundness battle — proof architecture
+# W let-generalization soundness — proof plan and exact current state
 
-Status: in progress. Lambda-fragment soundness proven (`w_sound` with `no_elet`).
-This document is the exact design for the remaining capture-avoidance mechanism.
+## Status as of commit 2b21851 (2026-12-12)
 
-## The problem precisely
+`w_infer_master` compiles with **zero errors and exactly one sorry**.
+The master invariant (4-conjunct simultaneous induction, generalized in the
+protected set P) is closed for ALL five expression cases except a single
+point in the elet conjunct-4 extraction.
 
-`has_type_subst` (substitution invariance of typing) needs, in its `ty_var` case,
-the instantiation-resolution commutation:
+The one sorry: elet case, conjunct-4, residual position —
+`u` bound in `wsv`, `u ∉ G`, `u` non-env-free-raw in `e`, `k2 ∈ G`:
+goal `occurs_in k2 (resolve (Tyx.tvar u) wsv) = false`.
+**This goal is FALSE in general** (counterexample: `fn y => (y int)` binds
+`y ↦ tfun[tint](tvar f)` where `f` is generalized). The position inside the
+`b4`-premise supply is therefore unprovable — the extraction must be
+RESTRUCTURED so that exposure-carrying `u` bypass `b4` entirely.
 
-    resolve (rename_apply rs body) σ = rename_apply (map_vals (resolve · σ) rs) (resolve body σ)
+## What IS proven (all zero-sorry)
 
-The proven `instantiate_resolve_commute` requires apartness of the scheme's
-quantified variables `k` from σ: (A1) `bound k σ = false`, (A2) `refs k σ = false`.
+- unify soundness, Extends, triangularity preservation
+- instantiate freshness/sharp classification, commutation (plain + refined)
+- refined commutation `instantiate_resolve_commute_refined`: A2 weakened to
+  embedded-exposure freedom
+- `unify_preserves_no_exposure`, `unify_never_binds_clean`
+- `has_type_subst_strong` + `HasTypeA` — full-language substitution
+  invariance of annotated derivations (the declarative side is CLOSED)
+- `w_sound` for the lambda fragment
+- `w_infer_prot` — protection invariant
+- `env_chain_expose`, `env_embed_expose` — HM correctness heart
+- in the master elet extraction: u ∈ G closed via `b1`-unbound trivial
+  resolution; env-free-raw `u` closed via `henvext`; `u` unbound-in-`wsv`
+  closed trivially
 
-## Why naive protection fails — the two counterexamples
+## The exact remaining work
 
-1. **genvars occur in refs**: inferring `fn x => (x int)` binds
-   `c ↦ tfun[tint](tvar wca)` where `wca` is exactly a variable that gets
-   generalized. So generalized variables CAN sit inside binding values of the
-   substitution at the generalization point. Refs-absence is FALSE in
-   application — the naive strong invariant is unprovable, not just hard.
+### Step 1: restructure the conjunct-4 extraction
 
-2. **BUT refs presence is harmless unless exposed through a chain**: capture
-   happens only when some variable `w` that occurs in types in flight
-   resolves THROUGH the substitution to a bare `tvar gv` — i.e. a chain
-   `w ↦ … ↦ tvar gv` exists. Then resolution exposes `gv` in positions where
-   the renaming will/won't apply inconsistently.
+Before applying `b4`, case-split (classical or bool):
+- Case A: `∀ k2 ∈ G, occurs_in k2 (resolve (tvar u) wsv) = false` — use `b4`
+  as now (P-keys by `v4`, G-keys by the case).
+- Case B: some `k2 ∈ G` is exposed — use the FREEZING path instead:
+  `resolve (tvar u) s' = resolve (tvar u) wsv`, then `v4 u hu k hk`
+  transfers P-nonexposure directly. `b4` is not needed in this case.
 
-## The load-bearing lemma: resolution shape
+### Step 2: prove the freezing invariant `w_infer_frozen`
 
-`resolve_bare_tvar` (proven): `resolve t s = tvar gv` implies `t` itself is a
-variable. Resolution is structural on non-variables — bare-variable outputs
-come only from variable chains in the substitution. **The capture problem is
-purely a chain problem.**
+Shape (design validated against all failure modes in the session of
+2026-12-12 — this is the N&N-style non-participation invariant):
 
-## The key invariant: chain non-exposure
+```
+theorem w_infer_frozen (e ex s c f t s' c') htri hs he h :
+  ∀ u, u < c → mem_int u (env_free_vars e) = false →
+    mem_int u (env_free_vars (env_resolve e s)) = false →
+    mem_int u (env_free_vars (env_resolve e s')) = false ∧
+    occurs_in u t = false ∧ resolve-freezing/binding facts
+```
 
-Define: `x` chains to `gv` in `s` iff `resolve (tvar x) s = tvar gv`.
+Key validated insights for the proof:
+- `vars_from_neg` avoids the input-classification problem: exposure in
+  resolved inputs requires raw occurrence or value-embedding
+- the non-resolve-free preservation conjunct is what makes the eapp
+  threading inductive (u cannot become resolve-free without participating)
+- env-free leaves of u's resolution are P-clean in s' by the master
+  conjunct 2 (b2) — only non-env-free leaves need non-participation
+- leaves of u's wsv-resolution are all non-P (by v4)
+- quantified-in-x2-scheme is excluded in the residual since u ∉ G;
+  other schemes' svars membership needs `env_quant_absent` casing
+- the bb-application supplies: u non-env-free-raw in extended env
+  (u ∉ x2-scheme-free because x2-scheme-free vars are either in G or
+  env-free-in-resolve), u < wcv numerically
 
-INVARIANT (chain non-exposure): during inference, for the protected set `P`,
-no variable `x` that can appear in inference inputs chains to any `gv ∈ P`.
+### Step 3: final assembly `w_sound_full`
 
-Why it holds at the generalization point — the crux of HM's correctness:
-if an env-free variable `w` chains to `gv` in `wsv`, then `gv` is free in
-`env_resolve e wsv` (every occurrence of `w` in env scheme bodies resolves to
-`gv` — `occurs_chain_image`, proven). But `generalize` quantifies exactly the
-variables NOT free in the resolved environment. Contradiction. Hence no
-env-free variable chains to a genvar. Fresh variables (≥ watermark) never chain
-to genvars either, because chain links form only by binding variables to
-resolution outputs, and resolution outputs expose genvars only through chains
-(circular, but the circle has no base case — well-founded on inference steps).
+Mirror `w_sound` (line 2567) but for full expressions producing
+`HasTypeA s'`-annotated derivations, then erase annotations via
+`has_type_subst_strong` (line 4639). The apartness discharge at
+ta_var/ta_let nodes uses master conjuncts 1/2 (`scheme_apart` only ever
+quantifies over raw-body variables = env-free-raw, so conjunct 2 suffices)
+and the generalized-scheme apartness at the elet node uses the master
+invariant at protected set G++P.
 
-## The master invariant — exact form (breakthrough)
+## Effort honesty
 
-KEYING ANALYSIS: `gv` becomes a substitution key only when a unify input
-resolves to bare `tvar gv`. By `resolve_bare_tvar`, bare outputs require
-variable inputs, so keying requires a CHAIN `u ~> gv` for an input variable `u`.
-Chains terminate at bare `gv` only through a binding `z ↦ tvar gv`. Such a
-binding forms only when some input already resolved bare to `gv` — circular,
-and the circle is the induction.
-
-MASTER-INV: for all `v ∈ genvars`, for all ACCESSIBLE variables `u`
-(env-free in current env, or ≥ watermark counter):
-`resolve (tvar u) s ≠ tvar v` — accessible variables never chain to genvars.
-
-Closure at bind points: binding `z ↦ tvar gv` forms only if the other input
-resolved bare to `gv`; that input variable is accessible (inputs only contain
-accessible vars — the class invariant), contradiction with MASTER-INV at the
-pre-state. Embedded (non-bare) exposure is harmless: structural unification
-never keys on embedded occurrences.
-
-Base case at the generalize point: env-free chaining implies genvar is
-env-free in the resolved env (`env_chain_expose`, proven) — contradiction
-with `generalize`'s exclusion. Fresh vars trivially unbound by `subst_below`.
-
-Prerequisites: the class invariant — input type variables are always
-env-free-or-fresh (a `w_infer_prot`-shaped companion induction).
-
-## Proof obligations in order
-
-1. [done] `resolve_bare_tvar` — bare outputs are variable inputs
-2. [done] `occurs_chain_image` — chain-image survival through resolution
-3. [done] `w_infer_prot` — protection invariant (strong form; the bound part
-   remains useful, the refs part is what applications can't use)
-4. [todo] refined commutation: `instantiate_resolve_commute` with A2
-   weakened. NOTE the precise algebra: at key positions the equation always
-   matches given A1 (keys unbound resolve to themselves); mismatch only at
-   non-key vars whose resolution OUTPUT exposes keys (embedded or bare).
-   MASTER-INV's embedded-exposure exclusion is what the application
-   discharges. The refined condition: no non-key body/renaming variable
-   exposes keys under resolution by σ.
-5. [todo] chain invariant through unify: `unify` inputs that don't chain to
-   `gv` produce substitutions preserving chain-non-exposure. At bind points:
-   binding `x ↦ resolve-input` — new chains start at `x`; the chain target is
-   the resolution output's chain end, which is input-controlled.
-6. [todo] master invariant through `w_infer`: the simultaneous induction
-   threading (a) numeric watermark, (b) env-freeness classification of input
-   variables, (c) chain non-exposure for protected `P`.
-7. [todo] `has_type_subst` `ty_let` case + `w_sound` `elet` assembly —
-   mechanical given the above.
-
-## Effort estimate honesty
-
-Steps 4-6 are the research-grade core of HM metatheory mechanization
-(Narboux-Nipkow 1999's main substance). Multiple interacting invariants;
-expect several hundred lines of dense proof.
+Steps 1-2 are the research-grade residue (N&N 1999's core). Step 2 is a
+`w_infer_prot`-scale companion induction (~200-400 dense lines) whose
+design is fully validated above; step 1 and 3 are mechanical.
