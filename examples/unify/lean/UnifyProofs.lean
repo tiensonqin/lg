@@ -1710,4 +1710,184 @@ theorem below_resolve_list (c : Int) (ts : List Tyx) (s : Subst)
   | inl hin => exact ht v hin
   | inr hrange => exact subst_refs_below v c s hrange hs
 
+/-- bottom insertion preserves boundedness -/
+theorem subst_below_insert (c x : Int) (ty : Tyx) (s : Subst)
+    (hx : x < c) (hty : below c ty) (hs : subst_below c s) :
+    subst_below c (insert_bottom x ty s) := by
+  induction s with
+  | snil =>
+      simp only [insert_bottom, subst_below]
+      exact ⟨hx, hty, trivial⟩
+  | scons sid sty stail ih =>
+      simp only [insert_bottom, subst_below] at *
+      exact ⟨hs.1, hs.2.1, ih hs.2.2⟩
+
+/-- a variable whose resolution output is a bounded tvar is itself
+    bounded -/
+theorem below_tvar_out (c : Int) (v : Int) (h : below c (Tyx.tvar v)) : v < c := by
+  apply h
+  simp [occurs_in]
+
+/-- boundedness inversion helpers: a composite type is bounded iff its
+    pieces are -/
+theorem below_tlist_inv (c : Int) (e : Tyx) (h : below c (Tyx.tlist e)) : below c e := by
+  intro v hv
+  apply h
+  simp only [occurs_in]
+  exact hv
+
+theorem below_cons_inv (c : Int) (h2 : Tyx) (t2 : List Tyx)
+    (h : below_list c (h2 :: t2)) : below c h2 ∧ below_list c t2 := by
+  constructor
+  · intro v hv
+    apply h
+    simp only [occurs_in_list, Bool.or_eq_true_iff]
+    exact Or.inl hv
+  · intro v hv
+    apply h
+    simp only [occurs_in_list, Bool.or_eq_true_iff]
+    exact Or.inr hv
+
+theorem below_ttuple_inv (c : Int) (es : List Tyx) (h : below c (Tyx.ttuple es)) :
+    below_list c es := by
+  intro v hv
+  apply h
+  simp only [occurs_in]
+  exact hv
+
+theorem below_tcon_inv (c : Int) (n : String) (xs : List Tyx)
+    (h : below c (Tyx.tcon n xs)) : below_list c xs := by
+  intro v hv
+  apply h
+  simp only [occurs_in]
+  exact hv
+
+theorem below_tfun_inv (c : Int) (args : List Tyx) (ret : Tyx)
+    (h : below c (Tyx.tfun args ret)) : below_list c args ∧ below c ret := by
+  constructor
+  · intro v hv
+    apply h
+    simp only [occurs_in, Bool.or_eq_true_iff]
+    exact Or.inl hv
+  · intro v hv
+    apply h
+    simp only [occurs_in, Bool.or_eq_true_iff]
+    exact Or.inr hv
+
+/-- unification preserves boundedness -/
+theorem unify_below (f : Fuel) (c : Int) :
+    (∀ a b s s', below c a → below c b → subst_below c s →
+      unify a b s f = some s' → subst_below c s') ∧
+    (∀ xs ys s s', below_list c xs → below_list c ys → subst_below c s →
+      unify_pair_list xs ys s f = some s' → subst_below c s') := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' ha hb hs h
+        simp only [unify] at h
+        nomatch h
+      · intro xs ys s s' ha hb hs h
+        simp only [unify_pair_list] at h
+        nomatch h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' ha hb hs h
+        simp only [unify] at h
+        split at h
+        · rename_i heq
+          injection h with hs'
+          subst hs'
+          exact hs
+        · split at h
+          · rename_i x bt hra
+            split at h
+            · nomatch h
+            · rename_i hocc
+              injection h with hs'
+              subst hs'
+              have hbres : below c (resolve b s) := below_resolve c b s hb hs
+              have hbout : below c (resolve a s) := below_resolve c a s ha hs
+              rw [hra] at hbout
+              exact subst_below_insert c bt (resolve b s) s
+                (below_tvar_out c bt hbout) hbres hs
+          · rename_i hnotvar
+            split at h
+            · rename_i x bt hrb
+              split at h
+              · nomatch h
+              · rename_i hocc
+                injection h with hs'
+                subst hs'
+                have hares : below c (resolve a s) := below_resolve c a s ha hs
+                have hbout : below c (resolve b s) := below_resolve c b s hb hs
+                rw [hrb] at hbout
+                exact subst_below_insert c bt (resolve a s) s
+                  (below_tvar_out c bt hbout) hares hs
+            · split at h
+              · rename_i ea hra
+                split at h
+                · rename_i eb hrb
+                  have harea : below c (resolve a s) := below_resolve c a s ha hs
+                  have hbreb : below c (resolve b s) := below_resolve c b s hb hs
+                  rw [hra] at harea
+                  rw [hrb] at hbreb
+                  exact ihu ea eb s s' (below_tlist_inv c ea harea) (below_tlist_inv c eb hbreb) hs h
+                · nomatch h
+              · rename_i xa hra
+                split at h
+                · rename_i xb hrb
+                  have harea : below c (resolve a s) := below_resolve c a s ha hs
+                  have hbreb : below c (resolve b s) := below_resolve c b s hb hs
+                  rw [hra] at harea
+                  rw [hrb] at hbreb
+                  exact ihp xa xb s s' (below_ttuple_inv c xa harea) (below_ttuple_inv c xb hbreb) hs h
+                · nomatch h
+              · rename_i aa ra2 hra
+                split at h
+                · rename_i ab rb2 hrb
+                  split at h
+                  · rename_i ov hpair
+                    have harea : below c (resolve a s) := below_resolve c a s ha hs
+                    have hbreb : below c (resolve b s) := below_resolve c b s hb hs
+                    rw [hra] at harea
+                    rw [hrb] at hbreb
+                    obtain ⟨haa, hra2⟩ := below_tfun_inv c aa ra2 harea
+                    obtain ⟨hab, hrb2⟩ := below_tfun_inv c ab rb2 hbreb
+                    have hov : subst_below c ov := ihp aa ab s ov haa hab hs hpair
+                    have hb_ra2 : below c (resolve ra2 ov) := below_resolve c ra2 ov hra2 hov
+                    have hb_rb2 : below c (resolve rb2 ov) := below_resolve c rb2 ov hrb2 hov
+                    exact ihu ra2 rb2 ov s' hra2 hrb2 hov h
+                  · nomatch h
+                · nomatch h
+              · rename_i na xa hra
+                split at h
+                · rename_i nb xb hrb
+                  split at h
+                  · rename_i hname
+                    have harea : below c (resolve a s) := below_resolve c a s ha hs
+                    have hbreb : below c (resolve b s) := below_resolve c b s hb hs
+                    rw [hra] at harea
+                    rw [hrb] at hbreb
+                    exact ihp xa xb s s' (below_tcon_inv c na xa harea) (below_tcon_inv c nb xb hbreb) hs h
+                  · nomatch h
+                · nomatch h
+              · nomatch h
+      · intro xs ys s s' hxs hb hs h
+        simp only [unify_pair_list] at h
+        split at h
+        · split at h
+          · injection h with hs'
+            subst hs'
+            exact hs
+          · nomatch h
+        · split at h
+          · nomatch h
+          · split at h
+            · rename_i ov hhead
+              obtain ⟨hhx, htx⟩ := below_cons_inv c _ _ hxs
+              obtain ⟨hhy, hty⟩ := below_cons_inv c _ _ hb
+              exact ihp _ _ ov s' htx hty (ihu _ _ s ov hhx hhy hs hhead) h
+            · nomatch h
+
 end Unify
