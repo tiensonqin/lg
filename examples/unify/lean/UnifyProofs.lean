@@ -2985,4 +2985,146 @@ theorem unify_preserves_absent (f : Fuel) :
                   exact ihp xt yt ov s' htri_ov h v haxt2 hbyt2 hbo hro
                 · nomatch h
 
+
+/-! ### free-variable algebra — scaffolding for the protected-variable
+    invariant (let-generalization soundness) -/
+
+/-- membership in a cons of integers decomposes -/
+theorem mem_int_cons (x h : Int) (t : List Int) :
+    mem_int x (h :: t) = (decide (h = x) || mem_int x t) := rfl
+
+/-- membership over integer append distributes -/
+theorem mem_append_int (x : Int) (xs ys : List Int) :
+    mem_int x (append_int xs ys) = (mem_int x xs || mem_int x ys) := by
+  induction xs with
+  | nil => rfl
+  | cons h2 t2 ih =>
+      simp only [append_int, mem_int, ih, Bool.or_assoc]
+
+/-- membership in a deduplicated list is membership in the list -/
+theorem mem_dedupe_int (x : Int) (xs : List Int) :
+    mem_int x (dedupe_int xs) = mem_int x xs := by
+  induction xs with
+  | nil => rfl
+  | cons h2 t2 ih =>
+      simp only [dedupe_int, mem_int]
+      split
+      · rename_i hmem
+        rw [ih]
+        cases hdec : decide (h2 = x) with
+        | true =>
+            have hx2 : h2 = x := of_decide_eq_true hdec
+            rw [hx2] at hmem
+            rw [Bool.true_or]
+            exact hmem
+        | false =>
+            rw [Bool.false_or]
+      · simp only [mem_int]
+        rw [ih]
+
+/-- filter_not_in membership is the difference of memberships -/
+theorem mem_filter_not_in (x : Int) (excluded candidates : List Int) :
+    mem_int x (filter_not_in excluded candidates) = true ↔
+    mem_int x candidates = true ∧ mem_int x excluded = false := by
+  induction candidates with
+  | nil =>
+      simp only [filter_not_in, mem_int]
+      exact ⟨fun h => Bool.noConfusion h, fun h => h.1⟩
+  | cons h2 t2 ih =>
+      simp only [filter_not_in]
+      cases hex : mem_int h2 excluded with
+      | true =>
+          rw [if_pos rfl]
+          rw [mem_int_cons]
+          constructor
+          · intro hx
+            have hxm := ih.mp hx
+            refine ⟨?_, hxm.2⟩
+            cases hdec : decide (h2 = x) with
+            | true =>
+                have hx2 : h2 = x := of_decide_eq_true hdec
+                rw [hx2] at hex
+                rw [hxm.2] at hex
+                nomatch hex
+            | false =>
+                simp only [hdec, Bool.false_or]
+                exact hxm.1
+          · intro hc
+            apply ih.mpr
+            cases hdec : decide (h2 = x) with
+            | true =>
+                have hx2 : h2 = x := of_decide_eq_true hdec
+                rw [hx2] at hex
+                rw [hc.2] at hex
+                nomatch hex
+            | false =>
+                rw [hdec, Bool.false_or] at hc
+                exact ⟨hc.1, hc.2⟩
+      | false =>
+          have hn : ¬(mem_int h2 excluded = true) := fun hh => by
+            rw [hh] at hex
+            nomatch hex
+          rw [if_neg Bool.noConfusion]
+          rw [mem_int_cons]
+          simp only [mem_int_cons, Bool.or_eq_true_iff]
+          constructor
+          · intro hx
+            cases hx with
+            | inl hd =>
+                refine ⟨Or.inl hd, ?_⟩
+                have hx2 : h2 = x := of_decide_eq_true hd
+                rw [hx2] at hex
+                exact hex
+            | inr hm =>
+                have hxm := ih.mp hm
+                exact ⟨Or.inr hxm.1, hxm.2⟩
+          · intro hc
+            cases hc.1 with
+            | inl hd => exact Or.inl hd
+            | inr hm => exact Or.inr (ih.mpr ⟨hm, hc.2⟩)
+
+/-- occurs check coincides with free-variable membership -/
+theorem occurs_mem_free_vars (t : Tyx) (v : Int) :
+    occurs_in v t = mem_int v (free_vars t) := by
+  refine free_vars.induct
+    (motive_1 := fun ts => occurs_in_list v ts = mem_int v (free_vars_list ts))
+    (motive_2 := fun t2 => occurs_in v t2 = mem_int v (free_vars t2))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro id
+    simp only [occurs_in, free_vars, mem_int, Bool.or_false]
+    by_cases h : v = id
+    · subst h
+      simp
+    · have h2 : ¬(id = v) := fun hh => h hh.symm
+      simp only [decide_eq_false h, decide_eq_false h2]
+  · intro e ih
+    simp only [occurs_in, free_vars, ih]
+  · intro es ih
+    simp only [occurs_in, free_vars, ih]
+  · intro args ret ih1 ih2
+    simp only [occurs_in, free_vars, mem_append_int, ih1, ih2]
+  · intro n xs ih
+    simp only [occurs_in, free_vars, ih]
+  · intro t2 hvar hlist htuple hfun hcon
+    cases t2 with
+    | tint => rfl
+    | tbool => rfl
+    | tstr => rfl
+    | tunit => rfl
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · rfl
+  · intro h2 t2 ih2 ih1
+    simp only [occurs_in_list, free_vars_list, mem_append_int, ih2, ih1]
+
+theorem occurs_list_mem_free_vars_list (ts : List Tyx) (v : Int) :
+    occurs_in_list v ts = mem_int v (free_vars_list ts) := by
+  induction ts with
+  | nil => rfl
+  | cons h2 t2 ih =>
+      simp only [occurs_in_list, free_vars_list, mem_append_int, occurs_mem_free_vars, ih]
+
 end Unify
