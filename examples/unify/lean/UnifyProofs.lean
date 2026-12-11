@@ -1989,4 +1989,193 @@ theorem instantiate_below (svars : List Int) (body : Tyx) (counter next : Int)
       exact Int.lt_of_lt_of_le (hb v hin) (instantiate_counter_mono svars body counter next itype h)
   | inr hfresh => exact hfresh.2
 
+/-- a type with no occurrences of any variable is trivially bounded -/
+theorem below_of_no_occurs (c : Int) (t : Tyx)
+    (h : ∀ v, occurs_in v t = false) : below c t := by
+  intro v hv
+  rw [h v] at hv
+  simp at hv
+
+/-- tint has no variables -/
+theorem below_tint (c : Int) : below c Tyx.tint :=
+  below_of_no_occurs c Tyx.tint (fun v => by simp [occurs_in])
+
+/-- environment boundedness is monotone -/
+theorem env_below_mono (c c' : Int) (e : Env) (h : env_below c e) (hle : c ≤ c') :
+    env_below c' e := by
+  induction e with
+  | enil => trivial
+  | econs ex esch etail ih =>
+      cases esch with
+      | mk_scheme sv b2 =>
+          simp only [env_below] at *
+          exact ⟨below_mono c c' b2 h.1 hle, ih h.2⟩
+
+/-- extending the environment with a bounded scheme preserves boundedness -/
+theorem env_below_cons (c : Int) (x : Int) (body : Tyx) (e : Env)
+    (hb : below c body) (he : env_below c e) :
+    env_below c (Env.econs x (Scheme.mk_scheme [] body) e) := by
+  simp only [env_below]
+  exact ⟨hb, he⟩
+
+/-- resolving the environment preserves boundedness -/
+theorem env_resolve_below (c : Int) (e : Env) (s : Subst)
+    (he : env_below c e) (hs : subst_below c s) :
+    env_below c (env_resolve e s) := by
+  induction e with
+  | enil => trivial
+  | econs ex esch etail ih =>
+      cases esch with
+      | mk_scheme sv b2 =>
+          simp only [env_below] at *
+          simp only [env_resolve]
+          constructor
+          · exact below_resolve c b2 s he.1 hs
+          · exact ih he.2
+
+
+theorem w_infer_below (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
+    (t : Tyx) (s' : Subst) (c' : Int)
+    (he : env_below c e) (hs : subst_below c s)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    c ≤ c' ∧ below c' t ∧ subst_below c' s' := by
+  induction ex generalizing e s c f t s' c' with
+  | eint n =>
+      simp only [w_infer] at h
+      injection h with hw
+      injection hw with ht hs2 hc2
+      subst ht
+      subst hs2
+      subst hc2
+      exact ⟨Int.le_refl c, below_tint c, hs⟩
+  | evar x =>
+      simp only [w_infer] at h
+      split at h
+      · rename_i sch hlook
+        cases sch with
+        | mk_scheme svars body =>
+            cases hinst : instantiate (Scheme.mk_scheme svars body) c with
+            | mk_inst itype next =>
+                rw [hinst] at h
+                simp only [] at h
+                injection h with hw
+                injection hw with ht hs2 hc2
+                subst hs2
+                subst hc2
+                have hb : below c body := env_lookup_below c e x svars body he hlook
+                subst ht
+                refine ⟨?_, ?_, ?_⟩
+                · exact instantiate_counter_mono svars body c next itype hinst
+                · exact instantiate_below svars body c next itype c hinst hb
+                · exact subst_below_mono c next s hs
+                    (instantiate_counter_mono svars body c next itype hinst)
+      · nomatch h
+  | elam x body ih =>
+      simp only [w_infer] at h
+      split at h
+      · rename_i wr hrec
+        cases wr with
+        | mk_wresult wt ws wc =>
+            simp only [] at h
+            injection h with hw
+            injection hw with ht hs2 hc2
+            subst hs2
+            subst hc2
+            have hfresh : below (c + 1) (Tyx.tvar c) := by
+              intro v hv
+              simp only [occurs_in] at hv
+              have hvc : v = c := of_decide_eq_true hv
+              subst hvc
+              omega
+            have he' : env_below (c + 1) (Env.econs x (mono_scheme (Tyx.tvar c)) e) :=
+              env_below_cons (c + 1) x (Tyx.tvar c) e hfresh
+                (env_below_mono c (c + 1) e he (by omega))
+            have hs' : subst_below (c + 1) s := subst_below_mono c (c + 1) s hs (by omega)
+            obtain ⟨hle, hwt, hws⟩ := ih _ _ _ _ _ _ _ he' hs' hrec
+            refine ⟨by omega, ?_, hws⟩
+            subst ht
+            intro v hv
+            simp only [occurs_in, Bool.or_eq_true_iff] at hv
+            cases hv with
+            | inl hl =>
+                simp only [occurs_in_list, Bool.or_eq_true_iff] at hl
+                cases hl with
+                | inl hl2 =>
+                    have hb1 : below wc (Tyx.tvar c) := by
+                      intro v2 hv2
+                      simp only [occurs_in] at hv2
+                      have : v2 = c := of_decide_eq_true hv2
+                      subst this
+                      omega
+                    exact below_resolve wc (Tyx.tvar c) ws hb1 hws v hl2
+                | inr hr2 => exact Bool.noConfusion hr2
+            | inr hr => exact hwt v hr
+      · nomatch h
+  | eapp ef ea ihf iha =>
+      simp only [w_infer] at h
+      split at h
+      · rename_i wrf hrecf
+        cases wrf with
+        | mk_wresult wtf wsf wcf =>
+            simp only [] at h
+            split at h
+            · rename_i wra hreca
+              cases wra with
+              | mk_wresult wta wsa wca =>
+                  simp only [] at h
+                  split at h
+                  · rename_i fs hu
+                    injection h with hw
+                    injection hw with ht hs2 hc2
+                    subst ht
+                    subst hs2
+                    subst hc2
+                    obtain ⟨hlef, hwtf, hwsf⟩ := ihf _ _ _ _ _ _ _ he hs hrecf
+                    have he2 : env_below wcf e := env_below_mono c wcf e he hlef
+                    obtain ⟨hlea, hwta, hwsa⟩ := iha _ _ _ _ _ _ _ he2 hwsf hreca
+                    have hwtf2 : below (wca + 1) wtf :=
+                      below_mono wcf (wca + 1) wtf hwtf (by omega)
+                    have htarget : below (wca + 1) (Tyx.tfun [wta] (Tyx.tvar wca)) := by
+                      intro v hv
+                      simp only [occurs_in, Bool.or_eq_true_iff] at hv
+                      cases hv with
+                      | inl hl =>
+                          simp only [occurs_in_list, Bool.or_eq_true_iff] at hl
+                          cases hl with
+                          | inl hl2 => exact Int.lt_trans (hwta v hl2) (by omega)
+                          | inr hr2 => exact Bool.noConfusion hr2
+                      | inr hr =>
+                          have : v = wca := of_decide_eq_true hr
+                          subst this
+                          omega
+                    have hwsa2 : subst_below (wca + 1) wsa :=
+                      subst_below_mono wca (wca + 1) wsa hwsa (by omega)
+                    have hfs : subst_below (wca + 1) fs :=
+                      (unify_below f (wca + 1)).1 wtf _ wsa fs hwtf2 htarget hwsa2 hu
+                    refine ⟨by omega, ?_, hfs⟩
+                    intro v hv
+                    simp only [occurs_in] at hv
+                    have : v = wca := of_decide_eq_true hv
+                    subst this
+                    omega
+                  · nomatch h
+            · nomatch h
+      · nomatch h
+  | elet x bound bbody ihb ihb2 =>
+      simp only [w_infer] at h
+      split at h
+      · rename_i wrv hrecb
+        cases wrv with
+        | mk_wresult wtv wsv wcv =>
+            simp only [] at h
+            obtain ⟨hleb, hwtv, hwsv⟩ := ihb _ _ _ _ _ _ _ he hs hrecb
+            have hbgen : below wcv (resolve wtv wsv) := below_resolve wcv wtv wsv hwtv hwsv
+            have he' : env_below wcv (Env.econs x
+                (generalize (env_free_vars (env_resolve e wsv)) (resolve wtv wsv)) e) := by
+              simp only [generalize, env_below]
+              exact ⟨hbgen, env_below_mono c wcv e he hleb⟩
+            have hih2 := ihb2 _ _ wcv _ _ _ _ he' hwsv h
+            exact ⟨Int.le_trans hleb hih2.1, hih2.2.1, hih2.2.2⟩
+      · nomatch h
+
 end Unify
