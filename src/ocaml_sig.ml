@@ -97,6 +97,7 @@ let cmi_candidates modpath =
     | _ -> []
   in
   [ modpath ^ ".cmi";
+    String.uncapitalize_ascii modpath ^ ".cmi";
     String.lowercase_ascii last ^ ".cmi";
     flat ^ ".cmi";
     String.map (fun c -> if c = '.' then '/' else c) (String.lowercase_ascii modpath)
