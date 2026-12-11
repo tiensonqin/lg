@@ -3714,4 +3714,90 @@ theorem resolve_bare_tvar (t : Tyx) (s : Subst) (gv : Int)
   | tfun a r => simp only [resolve] at h; nomatch h
   | tcon n xs => simp only [resolve] at h; nomatch h
 
+
+
+/-- chain-image survival: if x occurs in t and x chains to gv, then gv
+    occurs in the resolution of t -/
+theorem occurs_chain_image (x gv : Int) (t : Tyx) (s : Subst) :
+    occurs_in x t = true →
+    resolve (Tyx.tvar x) s = Tyx.tvar gv →
+    occurs_in gv (resolve t s) = true := by
+  refine resolve.induct
+    (motive1 := fun ts s' => occurs_in_list x ts = true →
+      resolve (Tyx.tvar x) s' = Tyx.tvar gv →
+      occurs_in_list gv (resolve_list ts s') = true)
+    (motive2 := fun t2 s' => occurs_in x t2 = true →
+      resolve (Tyx.tvar x) s' = Tyx.tvar gv →
+      occurs_in gv (resolve t2 s') = true)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t s
+  · intro s' hocc hchain
+    simp only [occurs_in_list] at hocc
+    nomatch hocc
+  · intro s' h2 t2 ih2 ih1 hocc hchain
+    simp only [occurs_in_list, Bool.or_eq_true_iff] at hocc
+    simp only [resolve_list, occurs_in_list, Bool.or_eq_true_iff]
+    cases hocc with
+    | inl hh =>
+        left
+        exact ih2 hh hchain
+    | inr ht =>
+        right
+        exact ih1 ht hchain
+  · intro x' hocc hchain
+    have hxeq : x = x' := of_decide_eq_true hocc
+    rw [hxeq] at hchain
+    rw [hchain]
+    exact decide_eq_true rfl
+  · intro x' sid sty stail hdec ih hocc hchain
+    have hxeq : x = x' := of_decide_eq_true hocc
+    rw [hxeq] at hchain
+    simp only [resolve] at hchain
+    rw [hdec] at hchain
+    simp only [resolve]
+    rw [hdec, hchain]
+    exact decide_eq_true rfl
+  · intro x' sid sty stail hdec ih hocc hchain
+    have hxeq : x = x' := of_decide_eq_true hocc
+    rw [hxeq] at hchain
+    simp only [resolve] at hchain
+    have hd : decide (x' = sid) = false := by
+      cases h2 : decide (x' = sid) <;> simp_all
+    rw [hd] at hchain
+    simp only [resolve]
+    rw [hd, hchain]
+    exact decide_eq_true rfl
+  · intro s' e ih hocc hchain
+    simp only [occurs_in] at hocc
+    simp only [resolve, occurs_in]
+    exact ih hocc hchain
+  · intro s' es ih hocc hchain
+    simp only [occurs_in] at hocc
+    simp only [resolve, occurs_in]
+    exact ih hocc hchain
+  · intro s' args ret iha ihr hocc hchain
+    simp only [occurs_in, Bool.or_eq_true_iff] at hocc
+    simp only [resolve, occurs_in, Bool.or_eq_true_iff]
+    cases hocc with
+    | inl h1 =>
+        left
+        exact iha h1 hchain
+    | inr h2 =>
+        right
+        exact ihr h2 hchain
+  · intro s' n xs ih hocc hchain
+    simp only [occurs_in] at hocc
+    simp only [resolve, occurs_in]
+    exact ih hocc hchain
+  · intro t2 s' hvar hlist htuple hfun hcon hocc hchain
+    cases t2 with
+    | tint => simp only [occurs_in] at hocc; nomatch hocc
+    | tbool => simp only [occurs_in] at hocc; nomatch hocc
+    | tstr => simp only [occurs_in] at hocc; nomatch hocc
+    | tunit => simp only [occurs_in] at hocc; nomatch hocc
+    | tvar x2 => exact absurd rfl (hvar x2)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+
 end Unify
