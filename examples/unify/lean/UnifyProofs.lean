@@ -1609,4 +1609,105 @@ theorem w_sound_int (e : Env) (n : Int) (s : Subst) (c : Int) (f : Fuel)
   subst ht
   exact HasType.ty_int e n
 
+/-! ### the counter invariant: boundedness algebra
+
+    Every type variable in play during inference is bounded by the
+    threading counter. `below c t` means every variable of `t` is `< c`;
+    `subst_below c s` bounds both keys and binding-type variables. The
+    algebra here is the separation-style invariant that makes the
+    apartness conditions of the commutation kernel hold in practice. -/
+
+/-- all variables of a type are strictly below the counter -/
+def below (c : Int) (t : Tyx) : Prop :=
+  ∀ v, occurs_in v t = true → v < c
+
+/-- list version -/
+def below_list (c : Int) (ts : List Tyx) : Prop :=
+  ∀ v, occurs_in_list v ts = true → v < c
+
+/-- every key and every binding-type variable of the substitution is
+    strictly below the counter -/
+def subst_below (c : Int) : Subst → Prop
+  | Subst.snil => True
+  | Subst.scons sid sty stail => sid < c ∧ below c sty ∧ subst_below c stail
+
+/-- list version of vars_from: resolution output variables come from the
+    input list or the substitution's binding types -/
+theorem vars_from_list (ts : List Tyx) (s : Subst) (v : Int) :
+    occurs_in_list v (resolve_list ts s) = true →
+    occurs_in_list v ts = true ∨ subst_refs v s = true := by
+  induction ts with
+  | nil =>
+      intro hocc
+      simp only [resolve_list, occurs_in_list] at hocc
+      exact Bool.noConfusion hocc
+  | cons h2 t2 ih =>
+      intro hocc
+      simp only [resolve_list, occurs_in_list, Bool.or_eq_true_iff] at hocc
+      cases hocc with
+      | inl hh =>
+          cases vars_from h2 s v hh with
+          | inl hl =>
+              exact Or.inl (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inl hl)
+          | inr hr => exact Or.inr hr
+      | inr hh =>
+          cases ih hh with
+          | inl hl =>
+              exact Or.inl (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inr hl)
+          | inr hr => exact Or.inr hr
+
+/-- the empty substitution is trivially bounded -/
+theorem subst_below_nil (c : Int) : subst_below c Subst.snil := trivial
+
+/-- occurs_in in a composite type decomposes — tlist case helper -/
+theorem below_tlist (c : Int) (e : Tyx) (h : below c e) : below c (Tyx.tlist e) := by
+  intro v hv
+  simp only [occurs_in] at hv
+  exact h v hv
+
+theorem below_tcons (c : Int) (h2 : Tyx) (t2 : List Tyx)
+    (hh : below c h2) (ht : below_list c t2) :
+    below_list c (h2 :: t2) := by
+  intro v hv
+  simp only [occurs_in_list, Bool.or_eq_true_iff] at hv
+  cases hv with
+  | inl hl => exact hh v hl
+  | inr hr => exact ht v hr
+
+/-- a variable referenced in a bounded substitution's range is bounded -/
+theorem subst_refs_below (v c : Int) (s : Subst)
+    (hrange : subst_refs v s = true) (hs : subst_below c s) :
+    v < c := by
+  induction s with
+  | snil => exact Bool.noConfusion hrange
+  | scons sid sty stail ih =>
+      simp only [subst_refs, Bool.or_eq_true_iff] at hrange
+      simp only [subst_below] at hs
+      cases hrange with
+      | inl hty => exact hs.2.1 v hty
+      | inr htail => exact ih htail hs.2.2
+
+/-- resolution preserves boundedness: if the input and the substitution
+    are below c, so is the output — scan outputs only draw variables
+    from the input or the binding types (vars_from), both bounded -/
+theorem below_resolve (c : Int) (t : Tyx) (s : Subst)
+    (ht : below c t) (hs : subst_below c s) :
+    below c (resolve t s) := by
+  intro v hv
+  have hvf := vars_from t s v hv
+  cases hvf with
+  | inl hin => exact ht v hin
+  | inr hrange => exact subst_refs_below v c s hrange hs
+
+/-- list version of resolution boundedness -/
+theorem below_resolve_list (c : Int) (ts : List Tyx) (s : Subst)
+    (ht : below_list c ts) (hs : subst_below c s) :
+    below_list c (resolve_list ts s) := by
+  intro v hv
+  have hvf : occurs_in_list v ts = true ∨ subst_refs v s = true :=
+    vars_from_list ts s v hv
+  cases hvf with
+  | inl hin => exact ht v hin
+  | inr hrange => exact subst_refs_below v c s hrange hs
+
 end Unify
