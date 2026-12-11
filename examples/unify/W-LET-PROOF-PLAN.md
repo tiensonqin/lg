@@ -122,3 +122,35 @@ eapp/elet of w_infer_frozen plus the original master sorry — UNCOMPILED
 since the elam-output edit. Next step: finish elam compile, then write
 eapp (unify input exposure via occurs_resolve_source + env_embed_expose
 casing + output-absence from IH) and elet cases.
+
+
+## Update 2026-12-12 (session 2, late): elam compiles; eapp design notes
+
+`w_infer_frozen` compiles zero-error with elam closed (commit 0f69fd7).
+WORKING TREE has an uncompiled partial eapp case — NOTE IT HAS A BUG:
+the conjunct order in the refine is swapped (first conjunct should be
+non-resolve-free preservation through unify, second output-absence
+`occurs u (tvar wca) = false` which needs numeric argument u < wca).
+
+eapp hard parts (design validated):
+1. output type is `tvar wca` — occurs u means u = wca, but wca ≥ wcf > u
+   numerically — CLOSED by omega with w_infer_below facts
+2. non-resolve-free preservation through the unify step: needs the input
+   exposure argument — occurs u (resolve wtf wsa) / (resolve arrow wsa)
+   contradicted via occurs_resolve_source + output-absence (u ∉ wtf by IH)
+   + env_embed_expose for env-free w0 + the fresh-w0 subcase. The
+   quant-absence dimension is REQUIRED: add `env_quant_absent u e` as a
+   premise of w_infer_frozen (elam threads it trivially since mono svars
+   are empty; evar/eapp unchanged-env; elet needs u ∉ G for the bb IH —
+   CASE-SPLIT there: if u ∈ G then u is quantified in x2's scheme and the
+   whole invariant for u follows a DIFFERENT protection argument — or
+   restrict the bb application in the master invariant to u ∉ G, which is
+   exactly the residual-sorry case shape). THEN: exposure-free inputs feed
+   unify_preserves_absent for the bound/refs parts and the non-resolve-free
+   preservation follows from env resolution stability.
+
+CRITICAL UNPROVED-BUT-NEEDED check for the elet case of w_infer_frozen:
+the generalize step adds x2's scheme with svars = G. For the bb-IH,
+premises needed: u non-raw-free in extended env (x2-scheme-free vars are
+rtv-free — u occurs in rtv would contradict bv-level output-absence IF u
+non-G — but u ∈ G is possible and needs the case-split design above).
