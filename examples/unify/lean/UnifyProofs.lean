@@ -1890,4 +1890,103 @@ theorem unify_below (f : Fuel) (c : Int) :
               exact ihp _ _ ov s' htx hty (ihu _ _ s ov hhx hhy hs hhead) h
             · nomatch h
 
+
+/-- boundedness is monotone in the counter -/
+theorem below_mono (c c' : Int) (t : Tyx) (h : below c t) (hle : c ≤ c') :
+    below c' t := by
+  intro v hv
+  exact Int.lt_of_lt_of_le (h v hv) hle
+
+theorem below_list_mono (c c' : Int) (ts : List Tyx) (h : below_list c ts) (hle : c ≤ c') :
+    below_list c' ts := by
+  intro v hv
+  exact Int.lt_of_lt_of_le (h v hv) hle
+
+theorem subst_below_mono (c c' : Int) (s : Subst) (h : subst_below c s) (hle : c ≤ c') :
+    subst_below c' s := by
+  induction s with
+  | snil => trivial
+  | scons sid sty stail ih =>
+      simp only [subst_below] at *
+      exact ⟨Int.lt_of_lt_of_le h.1 hle, below_mono c c' sty h.2.1 hle, ih h.2.2⟩
+
+/-- every scheme body in the environment is bounded -/
+def env_below (c : Int) : Env → Prop
+  | Env.enil => True
+  | Env.econs _ (Scheme.mk_scheme _ body) etail => below c body ∧ env_below c etail
+
+/-- looked-up scheme bodies are bounded -/
+theorem env_lookup_below (c : Int) (e : Env) (x : Int) (svars : List Int) (body : Tyx)
+    (he : env_below c e)
+    (h : env_lookup x e = some (Scheme.mk_scheme svars body)) :
+    below c body := by
+  induction e with
+  | enil =>
+      nomatch h
+  | econs ex esch etail ih =>
+      simp only [env_lookup] at h
+      split at h
+      · rename_i hd
+        injection h with hsch
+        cases esch with
+        | mk_scheme sv b2 =>
+            simp only [env_below] at he
+            injection hsch with hsv hb
+            subst hb
+            exact he.1
+      · rename_i hd
+        cases esch with
+        | mk_scheme sv b2 =>
+            simp only [env_below] at he
+            exact ih he.2 h
+
+
+/-- build_renaming never decreases the counter -/
+theorem build_renaming_counter_mono (xs : List Int) (c : Int) (rs : Subst) (rn : Int)
+    (h : build_renaming xs c = Renaming.mk_renaming rs rn) :
+    c ≤ rn := by
+  induction xs generalizing c rs rn with
+  | nil =>
+      simp only [build_renaming] at h
+      injection h with hrs hrn
+      subst hrn
+      exact Int.le_refl c
+  | cons h2 t2 ih =>
+      simp only [build_renaming] at h
+      cases hrec : build_renaming t2 (c + 1) with
+      | mk_renaming rs2 rn2 =>
+          rw [hrec] at h
+          cases h
+          have hle : c + 1 ≤ rn2 := ih (c + 1) rs2 rn2 hrec
+          exact (show c ≤ rn2 from by omega)
+
+/-- instantiation never decreases the counter -/
+theorem instantiate_counter_mono (svars : List Int) (body : Tyx) (counter next : Int)
+    (itype : Tyx)
+    (h : instantiate (Scheme.mk_scheme svars body) counter = Inst_result.mk_inst itype next) :
+    counter ≤ next := by
+  simp only [instantiate] at h
+  cases hrec : build_renaming svars counter with
+  | mk_renaming rs rn =>
+      rw [hrec] at h
+      injection h with hit hnext
+      subst hnext
+      exact build_renaming_counter_mono svars counter rs rn hrec
+
+/-- instantiation output is bounded by the output counter: input body
+    variables are below the input counter (hence below next), and fresh
+    variables are below next by build_renaming_fresh — this is the
+    boundedness half of instantiate_output_vars -/
+theorem instantiate_below (svars : List Int) (body : Tyx) (counter next : Int)
+    (itype : Tyx) (c : Int)
+    (h : instantiate (Scheme.mk_scheme svars body) counter = Inst_result.mk_inst itype next)
+    (hb : below counter body) :
+    below next itype := by
+  intro v hv
+  have hout := instantiate_output_vars svars body counter next itype v h hv
+  cases hout with
+  | inl hin =>
+      exact Int.lt_of_lt_of_le (hb v hin) (instantiate_counter_mono svars body counter next itype h)
+  | inr hfresh => exact hfresh.2
+
 end Unify
