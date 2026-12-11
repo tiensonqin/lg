@@ -3169,4 +3169,148 @@ theorem mem_generalize_svars (env_free : List Int) (t : Tyx) (v : Int) :
     apply (mem_filter_not_in v env_free (free_vars t)).mpr
     exact ⟨mem_free_vars_of_occurs t v h.1, h.2⟩
 
+
+/-- every quantified variable gets bound by the renaming -/
+theorem build_renaming_binds (xs : List Int) (c k : Int) (rs : Subst) (rn : Int)
+    (h : build_renaming xs c = Renaming.mk_renaming rs rn)
+    (hk : mem_int k xs = true) :
+    bound_in k rs = true := by
+  induction xs generalizing c rs rn with
+  | nil =>
+      simp only [mem_int] at hk
+      nomatch hk
+  | cons h2 t2 ih =>
+      simp only [build_renaming] at h
+      cases hrec : build_renaming t2 (c + 1) with
+      | mk_renaming rs2 rn2 =>
+          rw [hrec] at h
+          simp only [] at h
+          injection h with hrs hrn
+          subst hrs
+          subst hrn
+          simp only [mem_int, Bool.or_eq_true_iff] at hk
+          cases hk with
+          | inl hd =>
+              have hx2 : h2 = k := of_decide_eq_true hd
+              subst hx2
+              simp [bound_in]
+          | inr hm =>
+              have hb := ih _ _ _ hrec hm
+              simp only [bound_in]
+              exact Bool.or_eq_true_iff.mpr (Or.inr hb)
+
+/-- sharp rename classification: output variables are either input
+    variables that survive unrenamed, or renaming-value variables -/
+theorem rename_vars_from_sharp (t : Tyx) (s : Subst) (v : Int) :
+    occurs_in v (rename_apply s t) = true →
+    (occurs_in v t = true ∧ bound_in v s = false) ∨ subst_refs v s = true := by
+  refine rename_apply.induct s
+    (motive_1 := fun ts => occurs_in_list v (rename_apply_list s ts) = true →
+      (occurs_in_list v ts = true ∧ bound_in v s = false) ∨ subst_refs v s = true)
+    (motive_2 := fun t2 => occurs_in v (rename_apply s t2) = true →
+      (occurs_in v t2 = true ∧ bound_in v s = false) ∨ subst_refs v s = true)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro x ov hlook hocc
+    simp only [rename_apply, hlook] at hocc
+    exact Or.inr (subst_lookup_refs s x ov v hlook hocc)
+  · intro x hlook hocc
+    simp only [rename_apply, hlook] at hocc
+    simp only [occurs_in] at hocc
+    have hb : bound_in x s = false := lookup_none_not_bound s x hlook
+    have hvx : v = x := of_decide_eq_true hocc
+    subst hvx
+    exact Or.inl ⟨by simp [occurs_in], hb⟩
+  · intro e ih hocc
+    simp only [rename_apply] at hocc
+    cases ih hocc with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro es ih hocc
+    simp only [rename_apply] at hocc
+    cases ih hocc with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro args ret iha ihr hocc
+    simp only [rename_apply, occurs_in, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hl =>
+        cases iha hl with
+        | inl h2 =>
+            exact Or.inl ⟨by
+              simp only [occurs_in, Bool.or_eq_true_iff]
+              exact Or.inl h2.1, h2.2⟩
+        | inr h2 => exact Or.inr h2
+    | inr hr =>
+        cases ihr hr with
+        | inl h2 =>
+            exact Or.inl ⟨by
+              simp only [occurs_in, Bool.or_eq_true_iff]
+              exact Or.inr h2.1, h2.2⟩
+        | inr h2 => exact Or.inr h2
+  · intro n xs ih hocc
+    simp only [rename_apply] at hocc
+    cases ih hocc with
+    | inl hl => exact Or.inl hl
+    | inr hr => exact Or.inr hr
+  · intro t2 hvar hlist htuple hfun hcon hocc
+    cases t2 with
+    | tint => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tbool => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tstr => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tunit => simp only [rename_apply, occurs_in] at hocc; nomatch hocc
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro hocc
+    simp only [rename_apply_list] at hocc
+    nomatch hocc
+  · intro h2 t2 ih2 ih1 hocc
+    simp only [rename_apply_list, occurs_in_list, Bool.or_eq_true_iff] at hocc
+    cases hocc with
+    | inl hl =>
+        cases ih2 hl with
+        | inl h3 =>
+            exact Or.inl ⟨by
+              simp only [occurs_in_list, Bool.or_eq_true_iff]
+              exact Or.inl h3.1, h3.2⟩
+        | inr h3 => exact Or.inr h3
+    | inr hr =>
+        cases ih1 hr with
+        | inl h3 =>
+            exact Or.inl ⟨by
+              simp only [occurs_in_list, Bool.or_eq_true_iff]
+              exact Or.inr h3.1, h3.2⟩
+        | inr h3 => exact Or.inr h3
+
+
+/-- sharp instantiation classification: output variables are either
+    non-quantified body variables or fresh counter variables -/
+theorem instantiate_output_sharp (svars : List Int) (body : Tyx) (counter next : Int)
+    (itype : Tyx) (v : Int)
+    (h : instantiate (Scheme.mk_scheme svars body) counter = Inst_result.mk_inst itype next)
+    (hocc : occurs_in v itype = true) :
+    (occurs_in v body = true ∧ mem_int v svars = false) ∨ (counter ≤ v ∧ v < next) := by
+  simp only [instantiate] at h
+  cases hbr : build_renaming svars counter with
+  | mk_renaming rs2 rn2 =>
+      rw [hbr] at h
+      simp only [] at h
+      injection h with hit hn
+      subst hit
+      subst hn
+      cases rename_vars_from_sharp body rs2 v hocc with
+      | inl hl =>
+          left
+          refine ⟨hl.1, ?_⟩
+          cases hmem : mem_int v svars with
+          | true =>
+              have hb := build_renaming_binds svars counter v rs2 rn2 hbr hmem
+              rw [hb] at hl
+              exact hl.2
+          | false => rfl
+      | inr hr =>
+          exact Or.inr (renaming_refs_fresh svars counter rs2 rn2 v hbr hr)
+
 end Unify
