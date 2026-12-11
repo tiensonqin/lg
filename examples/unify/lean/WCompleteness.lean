@@ -805,49 +805,6 @@ theorem models_subst_insert_bottom (θ s : Subst) (x : Int) (ty : Tyx)
         = rename_apply θ (resolve (Tyx.tvar v) s) := hlift
     _ = rename_apply θ (Tyx.tvar v) := hmodel v
 
-/-- Unary generated fuel as a natural number. -/
-def fuel_nat : Fuel → Nat
-  | Fuel.fz => 0
-  | Fuel.fs fp => fuel_nat fp + 1
-
-/-- Build unary fuel from a natural number.  Named apart from the companion
-    unifier file's `fuel_of_nat` so the two developments concatenate. -/
-def wfuel_of_nat : Nat → Fuel
-  | 0 => Fuel.fz
-  | n + 1 => Fuel.fs (wfuel_of_nat n)
-
-theorem wfuel_nat_of_nat (n : Nat) : fuel_nat (wfuel_of_nat n) = n := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp only [wfuel_of_nat, fuel_nat, ih]
-
-theorem wfuel_eq_of_nat (f : Fuel) : f = wfuel_of_nat (fuel_nat f) := by
-  induction f with
-  | fz => rfl
-  | fs fp ih =>
-      have e1 : fuel_nat (Fuel.fs fp) = fuel_nat fp + 1 := rfl
-      have e2 : wfuel_of_nat (fuel_nat fp + 1) =
-          Fuel.fs (wfuel_of_nat (fuel_nat fp)) := rfl
-      rw [e1, e2, ← ih]
-
-/-- Solver facts used by the completeness induction.  These are exactly the
-    most-general-unifier, fuel-monotonicity, and candidate-solution
-    preservation obligations discharged by the separate unifier development;
-    they are kept as hypotheses so this file proves the typing-layer
-    statements unconditionally under them. -/
-structure WCompleteFacts where
-  unify_complete : ∀ a b s θ, models_subst θ s →
-    rename_apply θ (resolve a s) = rename_apply θ (resolve b s) →
-    ∃ n s', unify a b s (wfuel_of_nat n) = some s'
-  unify_mono : ∀ a b s n m s', unify a b s (wfuel_of_nat n) = some s' →
-    n ≤ m → unify a b s (wfuel_of_nat m) = some s'
-  unify_preserves : ∀ f a b s s' θ, unify a b s f = some s' →
-    models_subst θ s →
-    rename_apply θ (resolve a s) = rename_apply θ (resolve b s) →
-    models_subst θ s'
-  w_infer_mono : ∀ e ex s c f g wr, w_infer e ex s c f = some wr →
-    fuel_nat f ≤ fuel_nat g → w_infer e ex s c g = some wr
-
 /-- An instance of a quantifier-free scheme is the scheme body itself. -/
 theorem instof_nil (body t : Tyx) (h : InstOf [] body t) : t = body := by
   obtain ⟨rs, hk, hrw⟩ := h
