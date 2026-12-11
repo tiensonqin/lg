@@ -1577,9 +1577,8 @@ def InstOf (svars : List Int) (body : Tyx) (t : Tyx) : Prop :=
   ∃ rs : Subst, (∀ k, bound_in k rs = true → mem_int k svars = true) ∧
     rename_apply rs body = t
 
-/-- the declarative typing judgment — the spec that algorithm W must
-    satisfy. let-rule quantifies exactly as `generalize` does so the
-    algorithm's generalization step matches the rule directly. -/
+/-- Declarative typing without a restriction on the quantified keys in
+    its let rule. Kept as the conclusion of the original soundness theorem. -/
 inductive HasType : Env → Expr → Tyx → Prop where
   | ty_int (e : Env) (n : Int) :
       HasType e (Expr.eint n) Tyx.tint
@@ -1598,6 +1597,38 @@ inductive HasType : Env → Expr → Tyx → Prop where
       HasType e v tv →
       HasType (Env.econs x (Scheme.mk_scheme svars tv) e) body tb →
       HasType e (Expr.elet x v body) tb
+
+/-- Declarative Hindley–Milner typing. A let scheme can quantify only type
+    variables that occur in the bound type and are free of the environment. -/
+inductive HasTypeHM : Env → Expr → Tyx → Prop where
+  | ty_int (e : Env) (n : Int) :
+      HasTypeHM e (Expr.eint n) Tyx.tint
+  | ty_var (e : Env) (x : Int) (svars : List Int) (body t : Tyx) :
+      env_lookup x e = some (Scheme.mk_scheme svars body) →
+      InstOf svars body t →
+      HasTypeHM e (Expr.evar x) t
+  | ty_lam (e : Env) (x : Int) (body : Expr) (a b : Tyx) :
+      HasTypeHM (Env.econs x (Scheme.mk_scheme [] a) e) body b →
+      HasTypeHM e (Expr.elam x body) (Tyx.tfun [a] b)
+  | ty_app (e : Env) (f a : Expr) (ta tb : Tyx) :
+      HasTypeHM e f (Tyx.tfun [ta] tb) →
+      HasTypeHM e a ta →
+      HasTypeHM e (Expr.eapp f a) tb
+  | ty_let (e : Env) (x : Int) (v body : Expr) (tv tb : Tyx) (svars : List Int) :
+      HasTypeHM e v tv →
+      HasTypeHM (Env.econs x (Scheme.mk_scheme svars tv) e) body tb →
+      (∀ k, mem_int k svars = true → occurs_in k tv = true ∧
+        mem_int k (env_free_vars e) = false) →
+      HasTypeHM e (Expr.elet x v body) tb
+
+theorem HasTypeHM.erase {e : Env} {ex : Expr} {t : Tyx} (h : HasTypeHM e ex t) :
+    HasType e ex t := by
+  induction h with
+  | ty_int e n => exact HasType.ty_int e n
+  | ty_var e x keys body t hlook hinst => exact HasType.ty_var e x keys body t hlook hinst
+  | ty_lam e x b a t _ ih => exact HasType.ty_lam e x b a t ih
+  | ty_app e f a ta tb _ _ ihf iha => exact HasType.ty_app e f a ta tb ihf iha
+  | ty_let e x v b tv tb keys _ _ _ ihv ihb => exact HasType.ty_let e x v b tv tb keys ihv ihb
 
 /-- inference of an integer literal is immediately sound -/
 theorem w_sound_int (e : Env) (n : Int) (s : Subst) (c : Int) (f : Fuel)
@@ -6127,21 +6158,6 @@ private theorem ProtectedEnv.apart_lookup {P : List Int} {e : Env} {s : Subst} {
   have hf := (mem_scheme_free_vars v keys body).mpr ⟨mem_free_vars_of_occurs _ _ hv, hvkey⟩
   exact hp.noExposure v (mem_env_free_of_lookup e x _ v hlook hf) k (hq k hk)
 
-private theorem scheme_apart_resolved {s : Subst} {keys : List Int} {body : Tyx}
-    (htri : triangular s) (hub : ∀ k, mem_int k keys = true → bound_in k s = false) :
-    scheme_apart s keys (resolve body s) := by
-  refine ⟨hub, ?_⟩
-  intro v hv hvkey k hk
-  rw [resolve_unbound_self v s (output_vars_unbound body s htri v hv)]
-  cases heq : occurs_in k (Tyx.tvar v) with
-  | false => rfl
-  | true =>
-      have hkv : k = v := of_decide_eq_true heq
-      subst k
-      rw [hvkey] at hk
-      nomatch hk
-
-
 private structure HiddenVariable (u : Int) (e : Env) (t : Tyx) (s : Subst) : Prop where
   unbound : bound_in u s = false
   unquantified : env_quant_absent u e
@@ -6172,14 +6188,14 @@ private theorem app_stable {u c : Int} {sf sa : Subst} {wtf wta : Tyx} {f : Fuel
 
 /-- Inference remains sound after extensions that preserve the variables
     hidden by local lets and the quantifiers of the input environment. -/
-private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
+private theorem w_sound_with_extension (P : List Int) (e : Env) (ex : Expr)
     (s : Subst) (c : Int) (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
     (target : Subst)
     (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
-    (hp : ProtectedEnv P e s c) (htri_target : triangular target)
+    (hp : ProtectedEnv P e s c)
     (hfuture : Extends target s') (hstable : SoundContinuation P e t s' c c' target)
     (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
-    HasTypeA target (env_resolve e target) ex (resolve t target) := by
+    HasTypeHM (env_resolve e target) ex (resolve t target) := by
   induction ex generalizing P e s c f t s' c' with
   | eint n =>
       simp only [w_infer] at h
@@ -6187,7 +6203,7 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
       injection hw with ht _ _
       subst t
       simp only [resolve]
-      exact HasTypeA.ta_int _ _
+      exact HasTypeHM.ty_int _ _
   | evar x =>
       simp only [w_infer] at h
       cases hlook : env_lookup x e with
@@ -6207,8 +6223,8 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
                   have hapart := (hp.at_stable hstable.1).apart_lookup x keys body hlook
                   obtain ⟨rs, hrs, _, hcommute⟩ := instantiate_resolve_commute_refined
                     keys body c ty next target hinst hapart.1 hapart.2
-                  refine HasTypeA.ta_var _ _ keys (resolve body target) _ (env_lookup_resolve _ _ _ _ _ hlook)
-                    ⟨map_vals (fun t => resolve t target) rs, ?_, hcommute.symm⟩ (scheme_apart_resolved htri_target hapart.1)
+                  refine HasTypeHM.ty_var _ _ keys (resolve body target) _ (env_lookup_resolve _ _ _ _ _ hlook)
+                    ⟨map_vals (fun t => resolve t target) rs, ?_, hcommute.symm⟩
                   intro k hk
                   rw [map_vals_bound] at hk
                   exact build_renaming_keys _ _ _ _ _ hrs hk
@@ -6250,7 +6266,7 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
                   Tyx.tfun [resolve (Tyx.tvar c) target] (resolve wt target) by
                 simp only [resolve, resolve_list]
                 rw [← reresolve (Tyx.tvar c) ws target hfuture htri']]
-              exact HasTypeA.ta_lam _ _ _ _ _ hbody
+              exact HasTypeHM.ty_lam _ _ _ _ _ hbody
   | eapp ef ea ihf iha =>
       simp only [w_infer] at h
       cases hrecf : w_infer e ef s c f with
@@ -6336,7 +6352,7 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
                           have hsound' := extends_preserve _ _ fs2 target hfuture hsound
                           simp only [resolve, resolve_list] at hsound'
                           rw [hsound'] at hf_typed
-                          exact HasTypeA.ta_app _ _ _ _ _ hf_typed ha_typed
+                          exact HasTypeHM.ty_app _ _ _ _ _ hf_typed ha_typed
   | elet x bound body ihv ihb =>
       simp only [w_infer] at h
       cases hrecv : w_infer e bound s c f with
@@ -6367,7 +6383,8 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
                 rw [mem_append_int, Bool.or_eq_true_iff]
                 exact Or.inl hu
               have hgen_hidden (u : Int) (hu : mem_int u keys = true) :
-                  ResolutionStable u wsv s' ∧ ResolutionStable u s' target := by
+                  ResolutionStable u wsv s' ∧ ResolutionStable u s' target ∧
+                    HiddenVariable u e t s' := by
                 obtain ⟨hou, hfree⟩ := (mem_generalization_keys e wtv wsv u).mp hu
                 have hcu := w_generalized_fresh P e bound s c f wtv wsv wcv
                   htri hs he hp.quantified houtv hrecv u hou hfree
@@ -6376,10 +6393,11 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
                   hpb.quantified hpb.unbound (fun v hv => hpb.noExposure v hv u (hg_append u hu))
                 obtain ⟨hst, hout, _⟩ := w_infer_resolution_stable bodyEnv body wsv wcv f t s' c'
                   htriv hwsvb henvb h u huc hsafe
-                refine ⟨hst, hstable.2 u hcu (by omega) ?_⟩
-                exact ⟨hst.1 (hpb.unbound u (hg_append u hu)),
-                  env_quant_absent_fresh P e c u hp.below hp.quantified hcu,
-                  resolution_env_tail _ _ _ _ _ _ (hsafe.stable hst).not_free, hout⟩
+                have hhidden : HiddenVariable u e t s' :=
+                  ⟨hst.1 (hpb.unbound u (hg_append u hu)),
+                    env_quant_absent_fresh P e c u hp.below hp.quantified hcu,
+                    resolution_env_tail _ _ _ _ _ _ (hsafe.stable hst).not_free, hout⟩
+                exact ⟨hst, hstable.2 u hcu (by omega) hhidden, hhidden⟩
               have hfut_v : SoundContinuation P e wtv wsv c wcv target := by
                 refine ⟨fun u hu => (hstb u (hp_append u hu)).trans (hstable.1 u hu), ?_⟩
                 intro u hcu huc hhidden
@@ -6399,21 +6417,42 @@ private theorem w_sound_annotated (P : List Int) (e : Env) (ex : Expr)
                 refine ⟨?_, ?_⟩
                 · intro u hu
                   rw [mem_append_int, Bool.or_eq_true_iff] at hu
-                  exact hu.elim (fun hkey => (hgen_hidden u hkey).2) (hstable.1 u)
+                  exact hu.elim (fun hkey => (hgen_hidden u hkey).2.1) (hstable.1 u)
                 · intro u hcu huc hhidden
                   exact hstable.2 u (by omega) huc ⟨hhidden.unbound, hhidden.unquantified.2,
                     resolution_env_tail _ _ _ _ _ _ hhidden.absentEnv, hhidden.absentType⟩
               have hvalue := ihv _ _ _ _ _ _ _ _ htri hs he hp hto_v hfut_v hrecv
               have hbody := ihb _ _ _ _ _ _ _ _ htriv hwsvb henvb hpb hfuture hfut_b h
-              change HasTypeA target (Env.econs x (Scheme.mk_scheme keys (resolve (resolve wtv wsv) target))
+              change HasTypeHM (Env.econs x (Scheme.mk_scheme keys (resolve (resolve wtv wsv) target))
                 (env_resolve e target)) body (resolve t target) at hbody
               rw [← reresolve wtv wsv target hto_v htriv] at hbody
-              exact HasTypeA.ta_let _ _ _ _ _ _ _ hvalue hbody
-                (scheme_apart_resolved htri_target (fun u hu =>
-                  ((hgen_hidden u hu).1.trans (hgen_hidden u hu).2).1 (hpb.unbound u (hg_append u hu))))
+              refine HasTypeHM.ty_let _ _ _ _ _ _ _ hvalue hbody ?_
+              intro u hu
+              obtain ⟨_, htarget_stable, hhidden⟩ := hgen_hidden u hu
+              have hub := htarget_stable.1 hhidden.unbound
+              have hocc := ((mem_generalization_keys e wtv wsv u).mp hu).1
+              have hocc' := occurs_resolve_survives _ target u hocc hub
+              rw [← reresolve wtv wsv target hto_v htriv] at hocc'
+              have hsafe := env_exposure_safe_of_absent u s' e hhidden.unquantified hhidden.absentEnv
+              exact ⟨hocc', (hsafe.stable htarget_stable).not_free⟩
 
-/-- Successful Algorithm W inference gives a declarative typing for all
-    expressions, including polymorphic lets, under the final substitution. -/
+/-- Successful Algorithm W inference satisfies Hindley–Milner typing
+    with the let-generalization side condition. -/
+theorem w_sound_hm (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int)
+    (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
+    (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
+    (hkbound : ∀ k, mem_int k P = true → bound_in k s = false)
+    (hknum : ∀ k, mem_int k P = true → k < c)
+    (hquant : env_quant_in_P P e)
+    (henv : ∀ v, mem_int v (env_free_vars e) = true → ∀ k, mem_int k P = true →
+      occurs_in k (resolve (Tyx.tvar v) s) = false)
+    (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
+    HasTypeHM (env_resolve e s') ex (resolve t s') := by
+  exact w_sound_with_extension P e ex s c f t s' c' s' htri hs he ⟨hkbound, hknum, hquant, henv⟩
+    (Extends.refl s') ⟨(fun u _ => ResolutionStable.refl u s'),
+      (fun u _ _ _ => ResolutionStable.refl u s')⟩ h
+
+/-- Soundness for the original declarative typing judgment. -/
 theorem w_sound_full (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int)
     (f : Fuel) (t : Tyx) (s' : Subst) (c' : Int)
     (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
@@ -6423,12 +6462,7 @@ theorem w_sound_full (P : List Int) (e : Env) (ex : Expr) (s : Subst) (c : Int)
     (henv : ∀ v, mem_int v (env_free_vars e) = true → ∀ k, mem_int k P = true →
       occurs_in k (resolve (Tyx.tvar v) s) = false)
     (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
-    HasType (env_resolve e s') ex (resolve t s') := by
-  have htri' := w_infer_triangular _ _ _ _ _ _ _ _ htri h
-  have htyped := w_sound_annotated P e ex s c f t s' c' s' htri hs he ⟨hkbound, hknum, hquant, henv⟩
-    htri' (Extends.refl s') ⟨(fun u _ => ResolutionStable.refl u s'),
-      (fun u _ _ _ => ResolutionStable.refl u s')⟩ h
-  have hresolved := has_type_subst_strong s' htyped htri'
-  rwa [env_reresolve e s' s' (Extends.refl s') htri', resolve_idem _ _ htri'] at hresolved
+    HasType (env_resolve e s') ex (resolve t s') :=
+  (w_sound_hm P e ex s c f t s' c' htri hs he hkbound hknum hquant henv h).erase
 
 end Unify
