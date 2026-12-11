@@ -84,3 +84,41 @@ invariant at protected set G++P.
 Steps 1-2 are the research-grade residue (N&N 1999's core). Step 2 is a
 `w_infer_prot`-scale companion induction (~200-400 dense lines) whose
 design is fully validated above; step 1 and 3 are mechanical.
+
+
+## Update 2026-12-12 (session 2): w_infer_frozen implementation started
+
+`w_infer_frozen` skeleton appended at end of UnifyProofs.lean with statement:
+
+```
+∀ u, u < c → mem_int u (env_free_vars e) = false →
+  mem_int u (env_free_vars (env_resolve e s)) = false →
+  mem_int u (env_free_vars (env_resolve e s')) = false ∧ occurs_in u t = false
+```
+
+eint/evar cases PROVEN. elam case mostly written (uncompiled). eapp/elet are
+sorries. KEY DESIGN ISSUES DISCOVERED in elam:
+
+1. the lambda output type is `tfun [resolve (tvar c) ws] wt` — the domain is
+   RESOLVED. u-exposure in `resolve (tvar c) ws` is contradicted via
+   `env_embed_expose` since c is env-free-raw in the extended env — but this
+   needs `env_quant_absent u` of the extended env, whose TAIL part is NOT
+   provable in general (u may sit in other schemes' svars). RESOLUTION:
+   either add `env_quant_absent u e` as a premise of w_infer_frozen (check
+   the residual-sorry application supplies it — u ∉ G gives x2-scheme
+   absence but other schemes need henvquant-style threading — since in the
+   master invariant application the protected set P covers ALL quantified
+   variables, u ∉ P++G should give it), or prove a variant of
+   env_embed_expose without the quant_absent premise by casing on whether
+   gv is quantified in the exposing scheme.
+2. env_free_vars of the extended env at ws decomposes by mem_append_int —
+   extracting the tail component gives the original-env conclusion.
+3. mono_scheme is a def not a constructor — needs `simp only [mono_scheme]`
+   before mem_mono_tvar_scheme applies; `resolve (tvar c) s = tvar c` by
+   subst_below_unbound + resolve_unbound_self.
+
+compile status: file currently has the new skeleton with sorries in
+eapp/elet of w_infer_frozen plus the original master sorry — UNCOMPILED
+since the elam-output edit. Next step: finish elam compile, then write
+eapp (unify input exposure via occurs_resolve_source + env_embed_expose
+casing + output-absence from IH) and elet cases.
