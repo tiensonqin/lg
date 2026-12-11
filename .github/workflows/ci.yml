@@ -70,3 +70,35 @@ jobs:
 
       - name: Emit matrix (infer-accepted programs must emit well-typed OCaml)
         run: opam exec -- python3 test/emit_matrix.py
+
+  lean-proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup OCaml 5.5.0
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5.0"
+          cache-prefix: lean-proof-v1
+          opam-repositories: |
+            default: https://github.com/ocaml/opam-repository.git
+
+      - name: Install dune
+        run: opam install -y dune
+
+      - name: Install elan 4.5.0
+        run: |
+          installer_dir=$(mktemp -d)
+          curl -LfsS https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz -o "$installer_dir/elan.tar.gz"
+          tar -xzf "$installer_dir/elan.tar.gz" -C "$installer_dir"
+          "$installer_dir/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # bin/lg.exe only needs compiler-libs and unix; it does not need the
+      # private clj-core dependency used by the full OCaml test job.
+      - name: Build lg compiler
+        run: opam exec -- dune build bin/lg.exe
+
+      - name: Verify generated Algorithm W proofs
+        run: bash tools/verify-unify-lean.sh
