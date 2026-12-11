@@ -4053,4 +4053,108 @@ theorem chain_insert_bottom (u x gv : Int) (ty : Tyx) (s : Subst)
       subst hwgv
       exact hw
 
+
+/-- exposure analysis for singleton resolution: gv exposed after substituting
+    x := ty either pre-existed in t, or came in through an occurrence of x
+    with gv present in ty. -/
+theorem occurs_singleton_analysis (gv x : Int) (ty t : Tyx) :
+    occurs_in gv (resolve t (Subst.scons x ty Subst.snil)) = true →
+    occurs_in gv t = true ∨ (occurs_in x t = true ∧ occurs_in gv ty = true) := by
+  refine free_vars.induct
+    (motive_1 := fun ts =>
+      occurs_in_list gv (resolve_list ts (Subst.scons x ty Subst.snil)) = true →
+      occurs_in_list gv ts = true ∨ (occurs_in_list x ts = true ∧ occurs_in gv ty = true))
+    (motive_2 := fun t2 =>
+      occurs_in gv (resolve t2 (Subst.scons x ty Subst.snil)) = true →
+      occurs_in gv t2 = true ∨ (occurs_in x t2 = true ∧ occurs_in gv ty = true))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t
+  · intro id h
+    simp only [resolve] at h
+    cases hx : decide (id = x) with
+    | true =>
+        rw [hx] at h
+        rw [show (if true = true then resolve ty Subst.snil else Tyx.tvar id) = resolve ty Subst.snil from rfl] at h
+        rw [resolve_sn] at h
+        right
+        have hidx : id = x := of_decide_eq_true hx
+        exact ⟨decide_eq_true hidx.symm, h⟩
+    | false =>
+        rw [hx] at h
+        rw [show (if false = true then resolve ty Subst.snil else Tyx.tvar id) = Tyx.tvar id from rfl] at h
+        simp only [occurs_in] at h
+        left
+        simp only [occurs_in]
+        exact h
+  · intro e ih h
+    simp only [resolve, occurs_in] at h
+    simp only [occurs_in]
+    exact ih h
+  · intro es ih h
+    simp only [resolve, occurs_in] at h
+    simp only [occurs_in]
+    exact ih h
+  · intro args ret ih1 ih2 h
+    simp only [resolve, occurs_in, Bool.or_eq_true_iff] at h
+    simp only [occurs_in, Bool.or_eq_true_iff]
+    cases h with
+    | inl hh =>
+        cases ih1 hh with
+        | inl h2 => exact Or.inl (Or.inl h2)
+        | inr h2 => exact Or.inr ⟨Or.inl h2.1, h2.2⟩
+    | inr hh =>
+        cases ih2 hh with
+        | inl h2 => exact Or.inl (Or.inr h2)
+        | inr h2 => exact Or.inr ⟨Or.inr h2.1, h2.2⟩
+  · intro n xs ih h
+    simp only [resolve, occurs_in] at h
+    simp only [occurs_in]
+    exact ih h
+  · intro t2 hvar hlist htuple hfun hcon h
+    cases t2 with
+    | tint => simp only [resolve, occurs_in] at h; nomatch h
+    | tbool => simp only [resolve, occurs_in] at h; nomatch h
+    | tstr => simp only [resolve, occurs_in] at h; nomatch h
+    | tunit => simp only [resolve, occurs_in] at h; nomatch h
+    | tvar x2 => exact absurd rfl (hvar x2)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro h
+    simp only [resolve_list, occurs_in_list] at h
+    nomatch h
+  · intro h2 t2 ih2 ih1 h
+    simp only [resolve_list, occurs_in_list, Bool.or_eq_true_iff] at h
+    simp only [occurs_in_list, Bool.or_eq_true_iff]
+    cases h with
+    | inl hh =>
+        cases ih2 hh with
+        | inl h3 => exact Or.inl (Or.inl h3)
+        | inr h3 => exact Or.inr ⟨Or.inl h3.1, h3.2⟩
+    | inr hh =>
+        cases ih1 hh with
+        | inl h3 => exact Or.inl (Or.inr h3)
+        | inr h3 => exact Or.inr ⟨Or.inr h3.1, h3.2⟩
+
+/-- no new exposure through bottom-insert: if ty is gv-free and u was not
+    exposed before, u stays unexposed after inserting x ↦ ty at the bottom. -/
+theorem insert_bottom_no_new_exposure (u x gv : Int) (ty : Tyx) (s : Subst)
+    (hty : occurs_in gv ty = false)
+    (hpre : occurs_in gv (resolve (Tyx.tvar u) s) = false) :
+    occurs_in gv (resolve (Tyx.tvar u) (insert_bottom x ty s)) = false := by
+  rw [resolve_compose]
+  cases hpost : occurs_in gv (resolve (resolve (Tyx.tvar u) s) (Subst.scons x ty Subst.snil)) with
+  | true =>
+      exfalso
+      have ana := occurs_singleton_analysis gv x ty (resolve (Tyx.tvar u) s) hpost
+      cases ana with
+      | inl hpre2 =>
+          rw [hpre2] at hpre
+          nomatch hpre
+      | inr hxty =>
+          rw [hxty.2] at hty
+          nomatch hty
+  | false =>
+      rfl
+
 end Unify
