@@ -3127,4 +3127,46 @@ theorem occurs_list_mem_free_vars_list (ts : List Tyx) (v : Int) :
   | cons h2 t2 ih =>
       simp only [occurs_in_list, free_vars_list, mem_append_int, occurs_mem_free_vars, ih]
 
+
+/-- env free variables decompose over cons -/
+theorem mem_env_free_vars_cons (v x : Int) (sch : Scheme) (e : Env) :
+    mem_int v (env_free_vars (Env.econs x sch e)) =
+      (mem_int v (scheme_free_vars sch) || mem_int v (env_free_vars e)) := by
+  simp only [env_free_vars, mem_append_int]
+
+/-- scheme free variables are body variables minus quantified ones -/
+theorem mem_scheme_free_vars (v : Int) (svars : List Int) (body : Tyx) :
+    mem_int v (scheme_free_vars (Scheme.mk_scheme svars body)) = true ↔
+    mem_int v (free_vars body) = true ∧ mem_int v svars = false := by
+  simp only [scheme_free_vars]
+  exact mem_filter_not_in v svars (free_vars body)
+
+/-- occurs in a type iff free-variable membership, boolean forwards -/
+theorem occurs_of_mem_free_vars (t : Tyx) (v : Int)
+    (h : mem_int v (free_vars t) = true) : occurs_in v t = true := by
+  rw [occurs_mem_free_vars]
+  exact h
+
+theorem mem_free_vars_of_occurs (t : Tyx) (v : Int)
+    (h : occurs_in v t = true) : mem_int v (free_vars t) = true := by
+  rw [← occurs_mem_free_vars]
+  exact h
+
+/-- generalized variables are exactly the non-env-free type variables -/
+theorem mem_generalize_svars (env_free : List Int) (t : Tyx) (v : Int) :
+    mem_int v (match generalize env_free t with | Scheme.mk_scheme sv _ => sv) = true ↔
+    occurs_in v t = true ∧ mem_int v env_free = false := by
+  simp only [generalize]
+  rw [mem_dedupe_int]
+  constructor
+  · intro h
+    have hf := mem_filter_not_in v env_free (free_vars t)
+    constructor
+    · apply occurs_of_mem_free_vars
+      exact (hf.mp h).1
+    · exact (hf.mp h).2
+  · intro h
+    apply (mem_filter_not_in v env_free (free_vars t)).mpr
+    exact ⟨mem_free_vars_of_occurs t v h.1, h.2⟩
+
 end Unify
