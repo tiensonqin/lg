@@ -4460,4 +4460,121 @@ theorem unify_preserves_no_exposure (f : Fuel) (gv : Int) :
                   exact ihp xt yt ov s' htri_ov h haxt hbyt u (h1 u hu)
                 · nomatch h
 
+/-- THE REFINED COMMUTATION KERNEL: A2 weakened from range-absence to
+    exposure-freedom of NON-KEY input variables.  keys may now sit embedded
+    in σ's range — the equation still holds because resolution only exposes
+    them through non-key input variables, and exactly those are controlled.
+    this is the form the master invariant discharges at application points. -/
+theorem resolve_rename_commute_refined (rs σ : Subst) (t : Tyx)
+    (ha1 : ∀ k, bound_in k rs = true → bound_in k σ = false)
+    (ha2 : ∀ v, occurs_in v t = true → bound_in v rs = false →
+      ∀ k, bound_in k rs = true → occurs_in k (resolve (Tyx.tvar v) σ) = false) :
+    resolve (rename_apply rs t) σ =
+    rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve t σ) := by
+  refine rename_apply.induct rs
+    (motive_1 := fun ts => (∀ v, occurs_in_list v ts = true → bound_in v rs = false →
+      ∀ k, bound_in k rs = true → occurs_in k (resolve (Tyx.tvar v) σ) = false) →
+      resolve_list (rename_apply_list rs ts) σ =
+      rename_apply_list (map_vals (fun ty => resolve ty σ) rs) (resolve_list ts σ))
+    (motive_2 := fun t => (∀ v, occurs_in v t = true → bound_in v rs = false →
+      ∀ k, bound_in k rs = true → occurs_in k (resolve (Tyx.tvar v) σ) = false) →
+      resolve (rename_apply rs t) σ =
+      rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve t σ))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ t ha2
+  · intro x ov hlook ha2x
+    have hkey : bound_in x rs = true := lookup_some_bound rs x ov hlook
+    have hunb : bound_in x σ = false := ha1 x hkey
+    have hself : resolve (Tyx.tvar x) σ = Tyx.tvar x := resolve_unbound_self x σ hunb
+    simp only [rename_apply, hlook]
+    rw [hself]
+    simp only [rename_apply]
+    have hml : subst_lookup x (map_vals (fun ty => resolve ty σ) rs) =
+        some (resolve ov σ) := by
+      rw [map_vals_lookup, hlook]
+      rfl
+    rw [hml]
+  · intro x hlook ha2x
+    simp only [rename_apply, hlook]
+    symm
+    apply rename_apply_no_keys
+    intro v hv
+    rw [map_vals_lookup]
+    have hnbx : bound_in x rs = false := lookup_none_not_bound rs x hlook
+    cases hkv : bound_in v rs with
+    | false =>
+        rw [not_bound_lookup_none rs v hkv]
+        rfl
+    | true =>
+        exfalso
+        have hxself : occurs_in x (Tyx.tvar x) = true := decide_eq_true rfl
+        have hnoexp := ha2x x hxself hnbx v hkv
+        rw [hnoexp] at hv
+        nomatch hv
+  · intro e ih ha2x
+    simp only [rename_apply, resolve]
+    rw [ih (fun v hv hnb k hk => ha2x v (by simp only [occurs_in]; exact hv) hnb k hk)]
+  · intro es ih ha2x
+    simp only [rename_apply, resolve]
+    rw [ih (fun v hv hnb k hk => ha2x v (by simp only [occurs_in]; exact hv) hnb k hk)]
+  · intro args ret iha ihr ha2x
+    simp only [rename_apply, resolve]
+    rw [iha (fun v hv hnb k hk => ha2x v (by simp only [occurs_in, Bool.or_eq_true_iff]; exact Or.inl hv) hnb k hk),
+        ihr (fun v hv hnb k hk => ha2x v (by simp only [occurs_in, Bool.or_eq_true_iff]; exact Or.inr hv) hnb k hk)]
+  · intro n xs ih ha2x
+    simp only [rename_apply, resolve]
+    rw [ih (fun v hv hnb k hk => ha2x v (by simp only [occurs_in]; exact hv) hnb k hk)]
+  · intro t2 hvar hlist htuple hfun hcon ha2x
+    cases t2 with
+    | tint => simp only [rename_apply, resolve]
+    | tbool => simp only [rename_apply, resolve]
+    | tstr => simp only [rename_apply, resolve]
+    | tunit => simp only [rename_apply, resolve]
+    | tvar x => exact absurd rfl (hvar x)
+    | tlist e => exact absurd rfl (hlist e)
+    | ttuple es => exact absurd rfl (htuple es)
+    | tfun args ret => exact absurd rfl (hfun args ret)
+    | tcon n xs => exact absurd rfl (hcon n xs)
+  · intro ha2x
+    simp only [rename_apply_list, resolve_list]
+  · intro h2 t2 ih2 ih1 ha2x
+    simp only [rename_apply_list, resolve_list]
+    rw [ih2 (fun v hv hnb k hk => ha2x v (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inl hv) hnb k hk),
+        ih1 (fun v hv hnb k hk => ha2x v (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inr hv) hnb k hk)]
+
+/-- the refined instantiation corollary: commutation holds when non-quantified
+    body variables never expose quantified variables through resolution —
+    the exact form the master invariant supplies at application points. -/
+theorem instantiate_resolve_commute_refined (svars : List Int) (body : Tyx) (counter : Int)
+    (itype : Tyx) (next : Int) (σ : Subst)
+    (h : instantiate (Scheme.mk_scheme svars body) counter = Inst_result.mk_inst itype next)
+    (ha1 : ∀ k, mem_int k svars = true → bound_in k σ = false)
+    (ha2 : ∀ v, occurs_in v body = true → mem_int v svars = false →
+      ∀ k, mem_int k svars = true → occurs_in k (resolve (Tyx.tvar v) σ) = false) :
+    ∃ rs, build_renaming svars counter = Renaming.mk_renaming rs next ∧
+      itype = rename_apply rs body ∧
+      resolve itype σ =
+        rename_apply (map_vals (fun ty => resolve ty σ) rs) (resolve body σ) := by
+  cases hrec : build_renaming svars counter with
+  | mk_renaming rs rn =>
+      have hinst : instantiate (Scheme.mk_scheme svars body) counter =
+          Inst_result.mk_inst (rename_apply rs body) rn := by
+        simp only [instantiate, hrec]
+      rw [hinst] at h
+      cases h
+      refine ⟨rs, rfl, rfl, ?_⟩
+      apply resolve_rename_commute_refined
+      · intro k hk
+        exact ha1 k (build_renaming_keys svars counter k rs next hrec hk)
+      · intro v hv hnb k hk
+        have hmemk : mem_int k svars = true :=
+          build_renaming_keys svars counter k rs next hrec hk
+        cases hv2 : mem_int v svars with
+        | true =>
+            exfalso
+            have hbound := build_renaming_binds svars counter v rs next hrec hv2
+            rw [hbound] at hnb
+            nomatch hnb
+        | false =>
+            exact ha2 v hv hv2 k hmemk
+
 end Unify
