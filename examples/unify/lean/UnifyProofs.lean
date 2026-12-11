@@ -4244,4 +4244,220 @@ theorem resolve_output_var_no_exposure (t : Tyx) (s : Subst) (htri : triangular 
   | false =>
       rfl
 
+/-- THE UNIFY-LEVEL EXPOSURE PRESERVATION — the main peak of the chain
+    invariant layer.  if no variable of the inputs exposes gv, unification
+    creates no new exposure: every previously non-exposing variable stays
+    non-exposing.  the bind case is closed by insert_bottom_no_new_exposure
+    with occurs_resolve_source supplying the bound type's gv-freedom; the
+    structural cases thread non-exposure through the inheritance lemma
+    (resolve_output_var_no_exposure) and the induction hypotheses themselves
+    for the extended substitutions. -/
+theorem unify_preserves_no_exposure (f : Fuel) (gv : Int) :
+    (∀ a b s s', triangular s → unify a b s f = some s' →
+      (∀ w, occurs_in w a = true → occurs_in gv (resolve (Tyx.tvar w) s) = false) →
+      (∀ w, occurs_in w b = true → occurs_in gv (resolve (Tyx.tvar w) s) = false) →
+      ∀ u, occurs_in gv (resolve (Tyx.tvar u) s) = false →
+        occurs_in gv (resolve (Tyx.tvar u) s') = false) ∧
+    (∀ xs ys s s', triangular s → unify_pair_list xs ys s f = some s' →
+      (∀ w, occurs_in_list w xs = true → occurs_in gv (resolve (Tyx.tvar w) s) = false) →
+      (∀ w, occurs_in_list w ys = true → occurs_in gv (resolve (Tyx.tvar w) s) = false) →
+      ∀ u, occurs_in gv (resolve (Tyx.tvar u) s) = false →
+        occurs_in gv (resolve (Tyx.tvar u) s') = false) := by
+  induction f with
+  | fz =>
+      constructor
+      · intro a b s s' htri h ha hb u hu
+        simp only [unify] at h
+        nomatch h
+      · intro xs ys s s' htri h ha hb u hu
+        simp only [unify_pair_list] at h
+        nomatch h
+  | fs fp ih =>
+      obtain ⟨ihu, ihp⟩ := ih
+      constructor
+      · intro a b s s' htri h ha hb u hu
+        simp only [unify] at h
+        split at h
+        · rename_i heq
+          injection h with hs
+          subst hs
+          exact hu
+        · split at h
+          · rename_i x bt hra
+            split at h
+            · nomatch h
+            · rename_i hocc
+              injection h with hs
+              subst hs
+              have htyclean : occurs_in gv (resolve b s) = false := by
+                cases hg : occurs_in gv (resolve b s) with
+                | true =>
+                    exfalso
+                    obtain ⟨w, hw1, hw2⟩ := occurs_resolve_source b s gv hg
+                    rw [hb w hw1] at hw2
+                    nomatch hw2
+                | false => rfl
+              exact insert_bottom_no_new_exposure u bt gv (resolve b s) s htyclean hu
+          · rename_i hnotvar
+            split at h
+            · rename_i x bt hrb
+              split at h
+              · nomatch h
+              · rename_i hocc
+                injection h with hs
+                subst hs
+                have htyclean : occurs_in gv (resolve a s) = false := by
+                  cases hg : occurs_in gv (resolve a s) with
+                  | true =>
+                      exfalso
+                      obtain ⟨w, hw1, hw2⟩ := occurs_resolve_source a s gv hg
+                      rw [ha w hw1] at hw2
+                      nomatch hw2
+                  | false => rfl
+                exact insert_bottom_no_new_exposure u bt gv (resolve a s) s htyclean hu
+            · split at h
+              · rename_i ea hra
+                split at h
+                · rename_i eb hrb
+                  have hca : ∀ w, occurs_in w ea = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                    intro w hw
+                    have hwra : occurs_in w (resolve a s) = true := by
+                      rw [hra]
+                      simp only [occurs_in]
+                      exact hw
+                    exact resolve_output_var_no_exposure a s htri w gv hwra ha
+                  have hcb : ∀ w, occurs_in w eb = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                    intro w hw
+                    have hwrb : occurs_in w (resolve b s) = true := by
+                      rw [hrb]
+                      simp only [occurs_in]
+                      exact hw
+                    exact resolve_output_var_no_exposure b s htri w gv hwrb hb
+                  exact ihu ea eb s s' htri h hca hcb u hu
+                · nomatch h
+              · rename_i xa hra
+                split at h
+                · rename_i xb hrb
+                  have hca : ∀ w, occurs_in_list w xa = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                    intro w hw
+                    have hwra : occurs_in w (resolve a s) = true := by
+                      rw [hra]
+                      simp only [occurs_in]
+                      exact hw
+                    exact resolve_output_var_no_exposure a s htri w gv hwra ha
+                  have hcb : ∀ w, occurs_in_list w xb = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                    intro w hw
+                    have hwrb : occurs_in w (resolve b s) = true := by
+                      rw [hrb]
+                      simp only [occurs_in]
+                      exact hw
+                    exact resolve_output_var_no_exposure b s htri w gv hwrb hb
+                  exact ihp xa xb s s' htri h hca hcb u hu
+                · nomatch h
+              · rename_i aa ra2 hra
+                split at h
+                · rename_i ab rb2 hrb
+                  split at h
+                  · rename_i ov hpair
+                    have hcaa : ∀ w, occurs_in_list w aa = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                      intro w hw
+                      have hwra : occurs_in w (resolve a s) = true := by
+                        rw [hra]
+                        simp only [occurs_in, Bool.or_eq_true_iff]
+                        exact Or.inl hw
+                      exact resolve_output_var_no_exposure a s htri w gv hwra ha
+                    have hcab : ∀ w, occurs_in_list w ab = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                      intro w hw
+                      have hwrb : occurs_in w (resolve b s) = true := by
+                        rw [hrb]
+                        simp only [occurs_in, Bool.or_eq_true_iff]
+                        exact Or.inl hw
+                      exact resolve_output_var_no_exposure b s htri w gv hwrb hb
+                    have h1 := ihp aa ab s ov htri hpair hcaa hcab
+                    have htri_ov : triangular ov := (unify_triangular fp).2 aa ab s ov htri hpair
+                    have hcra : ∀ w, occurs_in w ra2 = true → occurs_in gv (resolve (Tyx.tvar w) ov) = false := by
+                      intro w hw
+                      have hwra : occurs_in w (resolve a s) = true := by
+                        rw [hra]
+                        simp only [occurs_in, Bool.or_eq_true_iff]
+                        exact Or.inr hw
+                      have hws : occurs_in gv (resolve (Tyx.tvar w) s) = false :=
+                        resolve_output_var_no_exposure a s htri w gv hwra ha
+                      exact h1 w hws
+                    have hcrb : ∀ w, occurs_in w rb2 = true → occurs_in gv (resolve (Tyx.tvar w) ov) = false := by
+                      intro w hw
+                      have hwrb : occurs_in w (resolve b s) = true := by
+                        rw [hrb]
+                        simp only [occurs_in, Bool.or_eq_true_iff]
+                        exact Or.inr hw
+                      have hws : occurs_in gv (resolve (Tyx.tvar w) s) = false :=
+                        resolve_output_var_no_exposure b s htri w gv hwrb hb
+                      exact h1 w hws
+                    exact ihu ra2 rb2 ov s' htri_ov h hcra hcrb u (h1 u hu)
+                  · nomatch h
+                · nomatch h
+              · rename_i na xa hra
+                split at h
+                · rename_i nb xb hrb
+                  split at h
+                  · rename_i hnames
+                    have hca : ∀ w, occurs_in_list w xa = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                      intro w hw
+                      have hwra : occurs_in w (resolve a s) = true := by
+                        rw [hra]
+                        simp only [occurs_in]
+                        exact hw
+                      exact resolve_output_var_no_exposure a s htri w gv hwra ha
+                    have hcb : ∀ w, occurs_in_list w xb = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                      intro w hw
+                      have hwrb : occurs_in w (resolve b s) = true := by
+                        rw [hrb]
+                        simp only [occurs_in]
+                        exact hw
+                      exact resolve_output_var_no_exposure b s htri w gv hwrb hb
+                    exact ihp xa xb s s' htri h hca hcb u hu
+                  · nomatch h
+                · nomatch h
+              · nomatch h
+      · intro xs ys s s' htri h ha hb u hu
+        cases xs with
+        | nil =>
+            simp only [unify_pair_list] at h
+            cases ys with
+            | nil =>
+                injection h with hs
+                subst hs
+                exact hu
+            | cons y2 yt =>
+                nomatch h
+        | cons x2 xt =>
+            cases ys with
+            | nil =>
+                simp only [unify_pair_list] at h
+                nomatch h
+            | cons y2 yt =>
+                simp only [unify_pair_list] at h
+                split at h
+                · rename_i ov hpair
+                  have hax : ∀ w, occurs_in w x2 = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                    intro w hw
+                    exact ha w (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inl hw)
+                  have hby : ∀ w, occurs_in w y2 = true → occurs_in gv (resolve (Tyx.tvar w) s) = false := by
+                    intro w hw
+                    exact hb w (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inl hw)
+                  have h1 := ihu x2 y2 s ov htri hpair hax hby
+                  have htri_ov : triangular ov := (unify_triangular fp).1 x2 y2 s ov htri hpair
+                  have haxt : ∀ w, occurs_in_list w xt = true → occurs_in gv (resolve (Tyx.tvar w) ov) = false := by
+                    intro w hw
+                    have hws : occurs_in gv (resolve (Tyx.tvar w) s) = false :=
+                      ha w (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inr hw)
+                    exact h1 w hws
+                  have hbyt : ∀ w, occurs_in_list w yt = true → occurs_in gv (resolve (Tyx.tvar w) ov) = false := by
+                    intro w hw
+                    have hws : occurs_in gv (resolve (Tyx.tvar w) s) = false :=
+                      hb w (by simp only [occurs_in_list, Bool.or_eq_true_iff]; exact Or.inr hw)
+                    exact h1 w hws
+                  exact ihp xt yt ov s' htri_ov h haxt hbyt u (h1 u hu)
+                · nomatch h
+
 end Unify
