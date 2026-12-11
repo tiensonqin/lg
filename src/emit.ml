@@ -12,6 +12,16 @@ open Infer
    boundary (printer falls back to str_dyn, call sites box literals) *)
 let repr t = match Typ.dimp t with TVar _ -> TAny | u -> u
 
+let line_directive_file f =
+  (* emit paths relative to the cwd when possible — absolute paths make the
+     output machine-dependent (snapshot tests cannot be machine-specific) *)
+  let cwd = Sys.getcwd () in
+  let n = String.length cwd in
+  if (not (Filename.is_relative f)) && String.length f > n
+     && String.sub f 0 n = cwd && f.[n] = '/'
+  then String.sub f (n + 1) (String.length f - n - 1)
+  else f
+
 let uid_ctr = ref 0
 let fresh_uid () = incr uid_ctr; !uid_ctr
 
@@ -121,7 +131,7 @@ let last_dir_line = ref (-1)
 let line_dir b (l : Syntax.loc) =
   if l.Syntax.line > 0 && l.Syntax.line <> !last_dir_line then begin
     last_dir_line := l.Syntax.line;
-    buf_add b (Printf.sprintf "\n# %d \"%s\"\n" l.Syntax.line (String.escaped l.Syntax.file))
+    buf_add b (Printf.sprintf "\n# %d \"%s\"\n" l.Syntax.line (String.escaped (line_directive_file l.Syntax.file)))
   end
 
 let rec emit_expr ?(local = false) (b : Buffer.t) (e : expr) : unit =

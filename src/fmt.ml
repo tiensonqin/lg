@@ -16,7 +16,7 @@ let atom_str = function
   | Float x -> let s = Printf.sprintf "%g" x in if String.contains s '.' then s else s ^ ".0"
   | Bool b -> string_of_bool b
   | Char c -> char_to_string c
-  | Str s -> Printf.sprintf "%S" s
+  | Str s -> Syntax.string_to_string s
   | Keyword k -> ":" ^ k
   | Symbol s -> s
   | Nil -> "()"

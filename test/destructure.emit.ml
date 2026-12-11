@@ -441,75 +441,75 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 end
 module Destructure_test = struct
 
-# 4 "/Users/devin/repos/lg2/test/destructure.lg"
+# 4 "test/destructure.lg"
 let () = (ignore ((let dv__1 = (Clj_core.Vec.of_list [10; 20]) in (let a__2 = (Clj_core.Vec.nth dv__1 0) in (let b__3 = (Clj_core.Vec.nth dv__1 1) in 
-# 5 "/Users/devin/repos/lg2/test/destructure.lg"
+# 5 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "vec ") ^ (Lg_rt.str_int a__2) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_int b__3))))))))))
 let addpair = 
-# 8 "/Users/devin/repos/lg2/test/destructure.lg"
+# 8 "test/destructure.lg"
 (let rec addpair__5 = (fun dp__4 -> (let dv__6 = dp__4 in (let (* @local *) x__7 = (Clj_core.Vec.nth dv__6 0) in (let (* @local *) y__8 = (Clj_core.Vec.nth dv__6 1) in (x__7 + y__8))))) in addpair__5)
 
-# 9 "/Users/devin/repos/lg2/test/destructure.lg"
+# 9 "test/destructure.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "addpair ") ^ (Lg_rt.str_int (addpair (Clj_core.Vec.of_list [3; 4])))))))))
 
-# 12 "/Users/devin/repos/lg2/test/destructure.lg"
+# 12 "test/destructure.lg"
 let () = (ignore ((let dv__9 = (Clj_core.Vec.of_list [(Lg_rt.DInt 1); (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [2; 3])))]) in (let x__10 = (Clj_core.Vec.nth dv__9 0) in (let dv__11 = (Lg_rt.as_vec (Clj_core.Vec.nth dv__9 1)) in (let y__12 = (Clj_core.Vec.nth dv__11 0) in (let z__13 = (Clj_core.Vec.nth dv__11 1) in 
-# 13 "/Users/devin/repos/lg2/test/destructure.lg"
+# 13 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "nested ") ^ (Lg_rt.str_dyn x__10) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn y__12) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn z__13))))))))))))
 
-# 16 "/Users/devin/repos/lg2/test/destructure.lg"
+# 16 "test/destructure.lg"
 let () = (ignore ((let dm__14 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "ann")); ((Clj_core.Keyword.keyword "age"), (Lg_rt.DInt 7))]) in (let name__15 = (Clj_core.Map.get dm__14 (Clj_core.Keyword.keyword "name")) in (let age__16 = (Clj_core.Map.get dm__14 (Clj_core.Keyword.keyword "age")) in 
-# 17 "/Users/devin/repos/lg2/test/destructure.lg"
+# 17 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "keys ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) name__15) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) age__16))))))))))
 
-# 20 "/Users/devin/repos/lg2/test/destructure.lg"
+# 20 "test/destructure.lg"
 let () = (ignore ((let _df__18 = 99 in (let dm__17 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (let a__19 = (Clj_core.Map.get dm__17 (Clj_core.Keyword.keyword "a")) in (let b__20 = (Clj_core.Map.get_or _df__18 dm__17 (Clj_core.Keyword.keyword "b")) in 
-# 21 "/Users/devin/repos/lg2/test/destructure.lg"
+# 21 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "or ") ^ (Lg_rt.str_opt (Lg_rt.str_int) a__19) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_int b__20)))))))))))
 
-# 24 "/Users/devin/repos/lg2/test/destructure.lg"
+# 24 "test/destructure.lg"
 let () = (ignore ((let dm__21 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "px"), 5); ((Clj_core.Keyword.keyword "py"), 6)]) in (let x__22 = (Clj_core.Map.get dm__21 (Clj_core.Keyword.keyword "px")) in (let y__23 = (Clj_core.Map.get dm__21 (Clj_core.Keyword.keyword "py")) in 
-# 25 "/Users/devin/repos/lg2/test/destructure.lg"
+# 25 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "kw ") ^ (Lg_rt.str_opt (Lg_rt.str_int) x__22) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_int) y__23))))))))))
 
-# 28 "/Users/devin/repos/lg2/test/destructure.lg"
+# 28 "test/destructure.lg"
 let () = (ignore ((let dm__24 = (Clj_core.Map.of_list [("host", (Lg_rt.DStr "h")); ("port", (Lg_rt.DInt 80))]) in (let host__25 = (Clj_core.Map.get dm__24 "host") in (let port__26 = (Clj_core.Map.get dm__24 "port") in 
-# 29 "/Users/devin/repos/lg2/test/destructure.lg"
+# 29 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "strs ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) host__25) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) port__26))))))))))
 
-# 32 "/Users/devin/repos/lg2/test/destructure.lg"
+# 32 "test/destructure.lg"
 let () = (ignore ((let dm__27 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "q"), 1); ((Clj_core.Keyword.keyword "r"), 2)]) in (let q__28 = (Clj_core.Map.get dm__27 (Clj_core.Keyword.keyword "q")) in (let (* @local *) whole__29 = dm__27 in 
-# 33 "/Users/devin/repos/lg2/test/destructure.lg"
+# 33 "test/destructure.lg"
 (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "as ") ^ (Lg_rt.str_opt (Lg_rt.str_int) q__28) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_int (Clj_core.Map.count whole__29)))))))))))
 let greet2 = 
-# 36 "/Users/devin/repos/lg2/test/destructure.lg"
+# 36 "test/destructure.lg"
 (let rec greet2__31 = (fun dp__30 -> (let _df__33 = 0 in (let dm__32 = dp__30 in (let v__34 = (Clj_core.Map.get_or _df__33 dm__32 (Clj_core.Keyword.keyword "v")) in v__34)))) in greet2__31)
 
-# 37 "/Users/devin/repos/lg2/test/destructure.lg"
+# 37 "test/destructure.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "fnmap ") ^ (Lg_rt.str_int (greet2 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "v"), 11)])))))))))
 let dm = 
-# 40 "/Users/devin/repos/lg2/test/destructure.lg"
+# 40 "test/destructure.lg"
 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "bob")); ((Clj_core.Keyword.keyword "id"), (Lg_rt.DInt 3))])
 let dynid = 
-# 41 "/Users/devin/repos/lg2/test/destructure.lg"
+# 41 "test/destructure.lg"
 (let rec dynid__36 = (fun m__35 -> 
-# 42 "/Users/devin/repos/lg2/test/destructure.lg"
+# 42 "test/destructure.lg"
 (match m__35 with Lg_rt.DMap mm__37 -> (let dm__38 = 
-# 43 "/Users/devin/repos/lg2/test/destructure.lg"
+# 43 "test/destructure.lg"
 mm__37 in (let id__39 = (Clj_core.Map.get dm__38 (Lg_rt.DKw (Clj_core.Keyword.keyword "id"))) in (match id__39 with Some v__40 -> v__40 | None -> (Lg_rt.DInt (-1))))) | _ -> 
-# 44 "/Users/devin/repos/lg2/test/destructure.lg"
+# 44 "test/destructure.lg"
 (Lg_rt.DInt (-1)))) in dynid__36)
 
-# 45 "/Users/devin/repos/lg2/test/destructure.lg"
+# 45 "test/destructure.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string "dynid ") ^ (Lg_rt.str_dyn (dynid (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq dm))))))))))))
 
-# 48 "/Users/devin/repos/lg2/test/destructure.lg"
+# 48 "test/destructure.lg"
 let () = (ignore ((let _df__42 = 7 in (let _df__43 = 8 in (let dm__41 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "q"), 1)]) in (let s__44 = (Clj_core.Map.get_or _df__42 dm__41 (Clj_core.Keyword.keyword "q")) in (let t__45 = (Clj_core.Map.get_or _df__43 dm__41 (Clj_core.Keyword.keyword "r")) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_int s__44) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_int t__45))))))))))))
 
-# 49 "/Users/devin/repos/lg2/test/destructure.lg"
+# 49 "test/destructure.lg"
 let () = (ignore ((let _df__47 = 9 in (let dm__46 = (Clj_core.Map.of_list []) in (let u__48 = (Clj_core.Map.get_or (Lg_rt.DInt _df__47) dm__46 (Clj_core.Keyword.keyword "q")) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_dyn u__48))))))))))
 
-# 50 "/Users/devin/repos/lg2/test/destructure.lg"
+# 50 "test/destructure.lg"
 let () = (ignore ((let _df__50 = (Clj_core.Vec.of_list [3; 4]) in (let dm__49 = (Clj_core.Map.of_list []) in (let dv__51 = (Lg_rt.as_vec (Clj_core.Map.get_or (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) _df__50)) dm__49 (Clj_core.Keyword.keyword "q"))) in (let x__52 = (Clj_core.Vec.nth dv__51 0) in (let y__53 = (Clj_core.Vec.nth dv__51 1) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_dyn x__52) ^ (Lg_rt.str_string ",") ^ (Lg_rt.str_dyn y__53))))))))))))
 end
 

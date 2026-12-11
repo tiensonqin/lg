@@ -66,6 +66,11 @@
 
 ;; ---------- intlist operations (structural) ----------
 
+(defn insert-bottom [x ty s]
+  (match s
+    snil (scons x ty snil)
+    (scons sid sty stail) (scons sid sty (insert-bottom x ty stail))))
+
 (defn iappend [xs ys]
   (match xs
     inil ys
@@ -221,13 +226,13 @@
           (tvar id)
             (if (occurs-in id rb)
               None
-              (Some (scons id rb s)))
+              (Some (insert-bottom id rb s)))
           _
             (match rb
               (tvar id)
                 (if (occurs-in id ra)
                   None
-                  (Some (scons id ra s)))
+                  (Some (insert-bottom id ra s)))
               _
                 (match ra
                   (tlist ea)
