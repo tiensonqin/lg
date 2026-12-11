@@ -5477,7 +5477,7 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
     (htri : triangular s) (hs : subst_below c s) (he : env_below c e)
     (h : w_infer e ex s c f = some (Wresult.mk_wresult t s' c')) :
     ∀ u, u < c → mem_int u (env_free_vars e) = false →
-      mem_int u (env_free_vars (env_resolve e s)) = false →
+      mem_int u (env_free_vars (env_resolve e s)) = false → env_quant_absent u e →
       mem_int u (env_free_vars (env_resolve e s')) = false ∧ occurs_in u t = false := by
   induction ex generalizing e s c f t s' c' with
   | eint n =>
@@ -5486,7 +5486,7 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
       injection hw with ht hs2 hc2
       subst ht
       subst hs2
-      intro u hu1 hu2 hu3
+      intro u hu1 hu2 hu3 hqa
       refine ⟨hu3, ?_⟩
       simp only [occurs_in]
   | evar x =>
@@ -5508,7 +5508,7 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
                   injection hw with ht hs2 hc2
                   subst ht
                   subst hs2
-                  intro u hu1 hu2 hu3
+                  intro u hu1 hu2 hu3 hqa
                   refine ⟨hu3, ?_⟩
                   cases hocc : occurs_in u itype with
                   | false => rfl
@@ -5540,7 +5540,7 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
               injection hw with ht hs2 hc2
               subst ht
               subst hs2
-              intro u hu1 hu2 hu3
+              intro u hu1 hu2 hu3 hqa
               have hu1b : u < c + 1 := by omega
               have hu2b : mem_int u (env_free_vars (Env.econs x2 (mono_scheme (Tyx.tvar c)) e)) = false := by
                 rw [mem_env_free_vars_cons]
@@ -5572,7 +5572,10 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
                   subst hvc
                   omega
                 · exact env_below_mono c (c + 1) e he (by omega)
-              obtain ⟨ih1, ih2⟩ := ih _ _ _ _ _ _ _ htri (subst_below_mono c (c + 1) s hs (by omega)) he2 hrec u hu1b hu2b hu3b
+              have hqab : env_quant_absent u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
+                simp only [env_quant_absent, mono_scheme]
+                exact ⟨rfl, hqa⟩
+              obtain ⟨ih1, ih2⟩ := ih _ _ _ _ _ _ _ htri (subst_below_mono c (c + 1) s hs (by omega)) he2 hrec u hu1b hu2b hu3b hqab
               have ih1e : mem_int u (env_free_vars (env_resolve e ws)) = false := by
                 simp only [env_resolve, env_free_vars, mem_append_int, Bool.or_eq_false_iff] at ih1
                 exact ih1.2
@@ -5596,8 +5599,7 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
                         exact hccf
                       have huqa : env_quant_absent u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) := by
                         simp only [env_quant_absent, mono_scheme]
-                        refine ⟨rfl, ?_⟩
-                        sorry
+                        exact ⟨rfl, hqa⟩
                       have hbad := env_embed_expose c u (Env.econs x2 (mono_scheme (Tyx.tvar c)) e) ws hcfr huc2 huqa
                       rw [hbad] at ih1
                       nomatch ih1
@@ -5635,20 +5637,20 @@ theorem w_infer_frozen (e : Env) (ex : Expr) (s : Subst) (c : Int) (f : Fuel)
                           injection hw with ht hs2 hc2
                           subst ht
                           subst hs2
-                          intro u hu1 hu2e hu3e
+                          intro u hu1 hu2e hu3e hqa
                           have htri1 : triangular wsf :=
                             w_infer_triangular _ _ _ _ _ _ _ _ htri hrecf
                           obtain ⟨hlef, hwtfb, hwsfb⟩ :=
                             w_infer_below e ef s c f wtf wsf wcf he hs hrecf
                           have hu1f : u < wcf := by omega
-                          obtain ⟨hf1, hf2⟩ := ihf _ _ _ _ _ _ _ htri hs he hrecf u hu1 hu2e hu3e
+                          obtain ⟨hf1, hf2⟩ := ihf _ _ _ _ _ _ _ htri hs he hrecf u hu1 hu2e hu3e hqa
                           obtain ⟨hlea, hwtab, hwsab⟩ :=
                             w_infer_below e ea wsf wcf f wta wsa wca
                               (env_below_mono c wcf e he hlef) hwsfb hreca
                           have htri2 : triangular wsa :=
                             w_infer_triangular _ _ _ _ _ _ _ _ htri1 hreca
                           obtain ⟨ha1, ha2⟩ := iha _ _ _ _ _ _ _ htri1 hwsfb
-                            (env_below_mono c wcf e he hlef) hreca u hu1f hu2e hf1
+                            (env_below_mono c wcf e he hlef) hreca u hu1f hu2e hf1 hqa
                           refine ⟨?_, ?_⟩
                           · sorry
                           · cases hocc : occurs_in u (Tyx.tvar wca) with
