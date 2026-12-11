@@ -114,5 +114,37 @@ inductive Inst_result where
 def instantiate (sch__154 : Scheme) (counter__155 : Int) : Inst_result :=
   (match sch__154 with | Scheme.mk_scheme svars__157 body__158 => (match (build_renaming svars__157 counter__155) with | Renaming.mk_renaming rs__159 rn__160 => (Inst_result.mk_inst (rename_apply rs__159 body__158) rn__160)))
 
+inductive Expr where
+  | eint (n : Int)
+  | evar (x : Int)
+  | elam (x : Int) (body : Expr)
+  | eapp (f : Expr) (a : Expr)
+  | elet (x : Int) (bound : Expr) (bbody : Expr)
+
+inductive Env where
+  | enil
+  | econs (ex : Int) (esch : Scheme) (etail : Env)
+
+def env_lookup (x__161 : Int) (e__162 : Env) : (Option Scheme) :=
+  (match e__162 with | Env.enil => (none : Option Scheme) | Env.econs ex__164 esch__165 etail__166 => (if (decide (ex__164 = x__161)) then (some esch__165) else (env_lookup x__161 etail__166)))
+
+def scheme_free_vars (sch__167 : Scheme) : (List Int) :=
+  (match sch__167 with | Scheme.mk_scheme svars__169 body__170 => (filter_not_in svars__169 (free_vars body__170)))
+
+def env_resolve (e__176 : Env) (s__177 : Subst) : Env :=
+  (match e__176 with | Env.enil => Env.enil | Env.econs ex__179 esch__180 etail__181 => (Env.econs ex__179 (match esch__180 with | Scheme.mk_scheme svars__182 body__183 => (Scheme.mk_scheme svars__182 (resolve body__183 s__177))) (env_resolve etail__181 s__177)))
+
+def env_free_vars (e__171 : Env) : (List Int) :=
+  (match e__171 with | Env.enil => (([] : List Int)) | Env.econs _ex__173 esch__174 etail__175 => (append_int (scheme_free_vars esch__174) (env_free_vars etail__175)))
+
+inductive Wresult where
+  | mk_wresult (wtype : Tyx) (wsubst : Subst) (wcounter : Int)
+
+def mono_scheme (t__184 : Tyx) : Scheme :=
+  (Scheme.mk_scheme (([] : List Int)) t__184)
+
+def w_infer (e__186 : Env) (ex__187 : Expr) (s__188 : Subst) (c__189 : Int) (f__190 : Fuel) : (Option Wresult) :=
+  (match ex__187 with | Expr.eint n__192 => (some (Wresult.mk_wresult Tyx.tint s__188 c__189)) | Expr.evar x__193 => (match (env_lookup x__193 e__186) with | some ov__195 => (let sch__196 := ov__195; (match (instantiate sch__196 c__189) with | Inst_result.mk_inst itype__197 next__198 => (some (Wresult.mk_wresult itype__197 s__188 next__198)))) | none => (none : Option Wresult)) | Expr.elam x__199 body__200 => (match (w_infer (Env.econs x__199 (mono_scheme (Tyx.tvar c__189)) e__186) body__200 s__188 (c__189 + 1) f__190) with | some ov__202 => (let wr__203 := ov__202; (match wr__203 with | Wresult.mk_wresult wt__204 ws__205 wc__206 => (some (Wresult.mk_wresult (Tyx.tfun ((resolve (Tyx.tvar c__189) ws__205) :: (([] : List Tyx))) wt__204) ws__205 wc__206)))) | none => (none : Option Wresult)) | Expr.eapp ef__207 ea__208 => (match (w_infer e__186 ef__207 s__188 c__189 f__190) with | some ov__210 => (let wrf__211 := ov__210; (match wrf__211 with | Wresult.mk_wresult wtf__212 wsf__213 wcf__214 => (match (w_infer e__186 ea__208 wsf__213 wcf__214 f__190) with | some ov__216 => (let wra__217 := ov__216; (match wra__217 with | Wresult.mk_wresult wta__218 wsa__219 wca__220 => (match (unify wtf__212 (Tyx.tfun (wta__218 :: (([] : List Tyx))) (Tyx.tvar wca__220)) wsa__219 f__190) with | some ov__222 => (let fs__223 := ov__222; (some (Wresult.mk_wresult (Tyx.tvar wca__220) fs__223 (wca__220 + 1)))) | none => (none : Option Wresult)))) | none => (none : Option Wresult)))) | none => (none : Option Wresult)) | Expr.elet x__224 bound__225 bbody__226 => (match (w_infer e__186 bound__225 s__188 c__189 f__190) with | some ov__228 => (let wrv__229 := ov__228; (match wrv__229 with | Wresult.mk_wresult wtv__230 wsv__231 wcv__232 => (w_infer (Env.econs x__224 (generalize (env_free_vars (env_resolve e__186 wsv__231)) (resolve wtv__230 wsv__231)) e__186) bbody__226 wsv__231 wcv__232 f__190))) | none => (none : Option Wresult)))
+
 end Unify
 
