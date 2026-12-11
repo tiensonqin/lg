@@ -308,3 +308,104 @@
       (match (build-renaming svars counter)
         (mk-renaming rs rn)
           (mk-inst (rename-apply rs body) rn))))
+
+;; ---------- algorithm W: expressions, environments, inference ----------
+;;
+;; the third component of the HM verification envelope: type inference
+;; itself. expressions use integer term variables; environments map them
+;; to schemes. substitution and freshness counters thread explicitly —
+;; the recursion is structural on the expression (no fuel needed for W
+;; itself); only unify inside consumes fuel.
+
+(defvariant expr
+  (eint [n int])
+  (evar [x int])
+  (elam [x int] [body expr])
+  (eapp [f expr] [a expr])
+  (elet [x int] [bound expr] [bbody expr]))
+
+(defvariant env
+  (enil)
+  (econs [ex int] [esch scheme] [etail env]))
+
+(defn env-lookup [x e]
+  (match e
+    enil None
+    (econs ex esch etail) (if (= ex x) (Some esch) (env-lookup x etail))))
+
+;; free variables of a scheme: body vars minus the quantified ones
+(defn scheme-free-vars [sch]
+  (match sch
+    (mk-scheme svars body) (filter-not-in svars (free-vars body))))
+
+(defn env-free-vars [e]
+  (match e
+    enil inil
+    (econs _ex esch etail) (append-int (scheme-free-vars esch) (env-free-vars etail))))
+
+;; resolve every scheme body in the environment — the substitution
+;; accumulated so far must apply to the environment before generalization
+;; quantifies anything (the classic W invariant)
+(defn env-resolve [e s]
+  (match e
+    enil enil
+    (econs ex esch etail)
+      (econs ex
+        (match esch
+          (mk-scheme svars body) (mk-scheme svars (resolve body s)))
+        (env-resolve etail s))))
+
+(defvariant wresult
+  (mk-wresult [wtype tyx] [wsubst subst] [wcounter int]))
+
+;; a monomorphic scheme: quantify nothing
+(defn mono-scheme [t] (mk-scheme inil t))
+
+;; W itself. invariant: the substitution threads bottom-inserted bindings
+;; only, so it stays triangular; the counter threads freshness.
+(declare ^(fn [env expr subst int fuel] (option wresult)) w-infer)
+
+(defn w-infer [e ex s c f]
+  (match ex
+    (eint n) (Some (mk-wresult tint s c))
+    (evar x)
+      (match (env-lookup x e)
+        None None
+        (Some sch)
+          (match (instantiate sch c)
+            (mk-inst itype next) (Some (mk-wresult itype s next))))
+    (elam x body)
+      (match (w-infer (econs x (mono-scheme (tvar c)) e) body s (+ c 1) f)
+        None None
+        (Some wr)
+          (match wr
+            (mk-wresult wt ws wc)
+              (Some (mk-wresult
+                (tfun (tcons (resolve (tvar c) ws) tnil) wt)
+                ws wc))))
+    (eapp ef ea)
+      (match (w-infer e ef s c f)
+        None None
+        (Some wrf)
+          (match wrf
+            (mk-wresult wtf wsf wcf)
+              (match (w-infer e ea wsf wcf f)
+                None None
+                (Some wra)
+                  (match wra
+                    (mk-wresult wta wsa wca)
+                      (match (unify wtf (tfun (tcons wta tnil) (tvar wca)) wsa f)
+                        None None
+                        (Some fs)
+                          (Some (mk-wresult (tvar wca) fs (+ wca 1))))))))
+    (elet x bound bbody)
+      (match (w-infer e bound s c f)
+        None None
+        (Some wrv)
+          (match wrv
+            (mk-wresult wtv wsv wcv)
+              (w-infer
+                (econs x
+                  (generalize (env-free-vars (env-resolve e wsv)) (resolve wtv wsv))
+                  e)
+                bbody wsv wcv f)))))

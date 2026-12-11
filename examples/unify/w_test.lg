@@ -1,0 +1,90 @@
+;; functional tests for algorithm W
+(ns w-test (:require [unify :as u]))
+
+(defn check [name b]
+  (if b (print (str "ok " name)) (print (str "FAIL " name))))
+
+;; enough fuel for small terms
+(def f10 (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs (u/fs u/fz)))))))))))
+
+;; identity function: fn x => x infers (tvar k) -> (tvar k) shape
+(match (u/w-infer u/enil (u/elam 1 (u/evar 1)) u/snil 0 f10)
+  None (check "w-id" false)
+  (Some wr)
+    (match wr
+      (mk-wresult wt ws wc)
+        (match wt
+          (tfun args ret)
+            (match args
+              (tcons a at)
+                (match a
+                  (tvar aid)
+                    (match ret
+                      (tvar rid) (check "w-id" (= aid rid))
+                      _ (check "w-id" false))
+                  _ (check "w-id" false))
+              _ (check "w-id" false))
+          _ (check "w-id" false))))
+
+;; integer literal infers tint
+(match (u/w-infer u/enil (u/eint 42) u/snil 0 f10)
+  None (check "w-intlit" false)
+  (Some wr)
+    (match wr
+      (mk-wresult wt ws wc)
+        (match wt
+          tint (check "w-intlit" true)
+          _ (check "w-intlit" false))))
+
+;; application: (fn x => x) 5 infers tint
+(match (u/w-infer u/enil (u/eapp (u/elam 1 (u/evar 1)) (u/eint 5)) u/snil 0 f10)
+  None (check "w-app-id-int" false)
+  (Some wr)
+    (match wr
+      (mk-wresult wt ws wc)
+        (match (u/resolve wt ws)
+          tint (check "w-app-id-int" true)
+          _ (check "w-app-id-int" false))))
+
+;; unbound variable fails
+(match (u/w-infer u/enil (u/evar 99) u/snil 0 f10)
+  None (check "w-unbound" true)
+  (Some wr) (check "w-unbound" false))
+
+;; let-generalization: let id = fn x => x in id 5 infers tint
+(match (u/w-infer u/enil (u/elet 1 (u/elam 2 (u/evar 2)) (u/eapp (u/evar 1) (u/eint 5))) u/snil 0 f10)
+  None (check "w-let-id-int" false)
+  (Some wr)
+    (match wr
+      (mk-wresult wt ws wc)
+        (match (u/resolve wt ws)
+          tint (check "w-let-id-int" true)
+          _ (check "w-let-id-int" false))))
+
+;; the classic polymorphic test: let id = fn x => x in (fn f => fn y => f y) id id
+;; simpler: let id = fn x => x in id id — self application of a generalized identity
+;; succeeds only because let-generalization makes id polymorphic
+(match (u/w-infer u/enil (u/elet 1 (u/elam 2 (u/evar 2)) (u/eapp (u/evar 1) (u/evar 1))) u/snil 0 f10)
+  None (check "w-let-id-id" false)
+  (Some wr)
+    (match wr
+      (mk-wresult wt ws wc)
+        (match (u/resolve wt ws)
+          (tfun args ret) (check "w-let-id-id" true)
+          _ (check "w-let-id-id" false))))
+
+;; occurs check through W: fn x => x x fails (self-application of a lambda-bound,
+;; non-generalized variable)
+(match (u/w-infer u/enil (u/elam 1 (u/eapp (u/evar 1) (u/evar 1))) u/snil 0 f10)
+  None (check "w-occurs-fail" true)
+  (Some wr) (check "w-occurs-fail" false))
+
+;; const: fn x => fn y => x applied to ints infers int -> int shape via resolution
+(match (u/w-infer u/enil (u/eapp (u/eapp (u/elam 1 (u/elam 2 (u/evar 1))) (u/eint 3)) (u/eint 4)) u/snil 0 f10)
+  None (check "w-const" false)
+  (Some wr)
+    (match wr
+      (mk-wresult wt ws wc)
+        (match (u/resolve wt ws)
+          tint (check "w-const" true)
+          _ (check "w-const" false))))
