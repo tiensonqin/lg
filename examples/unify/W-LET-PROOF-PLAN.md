@@ -51,17 +51,45 @@ to genvars either, because chain links form only by binding variables to
 resolution outputs, and resolution outputs expose genvars only through chains
 (circular, but the circle has no base case — well-founded on inference steps).
 
+## The master invariant — exact form (breakthrough)
+
+KEYING ANALYSIS: `gv` becomes a substitution key only when a unify input
+resolves to bare `tvar gv`. By `resolve_bare_tvar`, bare outputs require
+variable inputs, so keying requires a CHAIN `u ~> gv` for an input variable `u`.
+Chains terminate at bare `gv` only through a binding `z ↦ tvar gv`. Such a
+binding forms only when some input already resolved bare to `gv` — circular,
+and the circle is the induction.
+
+MASTER-INV: for all `v ∈ genvars`, for all ACCESSIBLE variables `u`
+(env-free in current env, or ≥ watermark counter):
+`resolve (tvar u) s ≠ tvar v` — accessible variables never chain to genvars.
+
+Closure at bind points: binding `z ↦ tvar gv` forms only if the other input
+resolved bare to `gv`; that input variable is accessible (inputs only contain
+accessible vars — the class invariant), contradiction with MASTER-INV at the
+pre-state. Embedded (non-bare) exposure is harmless: structural unification
+never keys on embedded occurrences.
+
+Base case at the generalize point: env-free chaining implies genvar is
+env-free in the resolved env (`env_chain_expose`, proven) — contradiction
+with `generalize`'s exclusion. Fresh vars trivially unbound by `subst_below`.
+
+Prerequisites: the class invariant — input type variables are always
+env-free-or-fresh (a `w_infer_prot`-shaped companion induction).
+
 ## Proof obligations in order
 
 1. [done] `resolve_bare_tvar` — bare outputs are variable inputs
 2. [done] `occurs_chain_image` — chain-image survival through resolution
 3. [done] `w_infer_prot` — protection invariant (strong form; the bound part
    remains useful, the refs part is what applications can't use)
-4. [todo] refined commutation: `instantiate_resolve_commute` weakened —
-   replace refs-absence A2 by chain-non-exposure: no variable free in the
-   scheme body or in renaming values chains to a quantified key under σ.
-   (The existing apartness A1+A2 implies this; the refined version is what
-   the application can actually discharge.)
+4. [todo] refined commutation: `instantiate_resolve_commute` with A2
+   weakened. NOTE the precise algebra: at key positions the equation always
+   matches given A1 (keys unbound resolve to themselves); mismatch only at
+   non-key vars whose resolution OUTPUT exposes keys (embedded or bare).
+   MASTER-INV's embedded-exposure exclusion is what the application
+   discharges. The refined condition: no non-key body/renaming variable
+   exposes keys under resolution by σ.
 5. [todo] chain invariant through unify: `unify` inputs that don't chain to
    `gv` produce substitutions preserving chain-non-exposure. At bind points:
    binding `x ↦ resolve-input` — new chains start at `x`; the chain target is
