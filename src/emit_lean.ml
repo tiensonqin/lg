@@ -372,7 +372,14 @@ and emit_call b c args =
      | "rest", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").tail")
      | "cons", [ x; xs ] -> buf_add b ("(" ^ arg_str x ^ " :: " ^ arg_str xs ^ ")")
      | "conj", [ xs; x ] -> buf_add b ("(" ^ arg_str xs ^ " ++ [" ^ arg_str x ^ "])")
-     | "str", _ -> buf_add b (chain "++" args arg_str)
+     | "str", _ ->
+       let string_arg a =
+         match repr a.ety with
+         | TString -> arg_str a
+         | TInt | TBool | TFloat | TChar -> "(toString " ^ arg_str a ^ ")"
+         | _ -> arg_str a
+       in
+       buf_add b (chain "++" args string_arg)
      | "inc", [ x ] -> buf_add b ("(" ^ arg_str x ^ " + 1)")
      | "dec", [ x ] -> buf_add b ("(" ^ arg_str x ^ " - 1)")
      | _ -> unsupported ("builtin call: " ^ name))
