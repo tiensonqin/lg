@@ -200,7 +200,7 @@ if command -v lean >/dev/null 2>&1; then
      && cp .test-bin/lean_str.lean .test-bin/lean_str_eval.lean \
      && printf '\n#eval Str.main\n' >> .test-bin/lean_str_eval.lean \
      && (cd .test-bin && lean lean_str_eval.lean > lean_str.out 2> lean_str.err) \
-     && [ "$(cat .test-bin/lean_str.out)" = '"n=-1 f=1e-07 h=1.01562 b=true c=x"' ]; then
+     && [ "$(cat .test-bin/lean_str.out)" = '"n=-1 f=1e-07 h=1.01562 m=1.00001 b=true c=x"' ]; then
     echo "ok lean-str"
   else
     echo "FAIL(lean-str)"
