@@ -46,3 +46,20 @@
     [[a b] [c d]] (+ a b c d)
     _ -1))
 (println (str "mtx " (mtx [[1 2] [3 4]])))
+
+;; effectful scrutinees evaluate exactly once, including wildcard-only and case
+(def scrut-calls (atom 0))
+(defn next-scrut ^(fn [] int) []
+  (do (swap! scrut-calls inc) @scrut-calls))
+(defn one-scrut ^(fn [] int) []
+  (do (swap! scrut-calls inc) 1))
+(println (match (next-scrut)
+           0 0
+           n n))
+(println @scrut-calls)
+(reset! scrut-calls 0)
+(println (match (next-scrut) _ 99))
+(println @scrut-calls)
+(reset! scrut-calls 0)
+(println (case (one-scrut) 0 0 1 7 9))
+(println @scrut-calls)

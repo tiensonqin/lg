@@ -2429,6 +2429,21 @@ and infer_if_let ctx l b src body =
      {map pattern}         -> irrefutable destructure *)
 and infer_match ctx l scrut clauses =
   let se = infer_expr ctx scrut in
+  (* Lowering can inspect the scrutinee in several arms, or none for a
+     wildcard. Bind computations once even when no arm reads the result.
+     Lean reconstructs a single pure match from the shared expression. *)
+  let sref, wrap =
+    match se.desc with
+    | ELocal _ | EGlobal _ -> (fun () -> se), Fun.id
+    | _ when !(Ocaml_sig.backend) = "lean" -> (fun () -> se), Fun.id
+    | _ ->
+      let b = fresh_binder "scrut" in
+      b.bty <- se.ety;
+      b.blit <- is_lit se;
+      let local = mk se.loc se.ety (ELocal b) in
+      (fun () -> b.bused <- b.bused + 1; local),
+      (fun body -> mk l body.ety (ELet ([ (b, se) ], body)))
+  in
   if List.length clauses mod 2 <> 0 then type_error l "match requires pattern/body pairs";
   let ret = fresh_var () in
   let lit_expr = function
@@ -2448,7 +2463,7 @@ and infer_match ctx l scrut clauses =
   let eq_guard le =
     unify le.loc se.ety le.ety;
     let ce = mk l (TFun ([ se.ety; se.ety ], TBool)) (EBuiltin (if scrut_any then "dyn-eq" else "=")) in
-    mk l TBool (ECall (ce, [ se; le ]))
+    mk l TBool (ECall (ce, [ sref (); le ]))
   in
   let seen = Hashtbl.create 8 in
   (* ctor name for exhaustiveness bookkeeping, ignoring an ns/ qualifier *)
@@ -2490,7 +2505,7 @@ and infer_match ctx l scrut clauses =
               let saved = ctx.env and saved_imp = ctx.implicits in
               let te = infer_expr ctx body_f in
               ctx.env <- saved; ctx.implicits <- saved_imp;
-              (te, fun te' next -> mk l ret (EMatchOpt (se, dead, next, te')))
+              (te, fun te' next -> mk l ret (EMatchOpt (sref (), dead, next, te')))
             | Atom (_, Symbol "_") ->
               let te = infer_expr ctx body_f in
               (te, fun te' _ -> te')
@@ -2503,10 +2518,10 @@ and infer_match ctx l scrut clauses =
               let saved = ctx.env and saved_imp = ctx.implicits in
               let te = infer_expr ctx body_f in
               ctx.env <- saved; ctx.implicits <- saved_imp;
-              (te, fun te' next -> mk l ret (EVariant (se, vc.vc_ocaml, [], te', next)))
+              (te, fun te' next -> mk l ret (EVariant (sref (), vc.vc_ocaml, [], te', next)))
             | Atom (_, Symbol _) ->
               let saved = ctx.env and saved_imp = ctx.implicits in
-              let pairs = bind_pattern ctx (atom_loc pat) pat se in
+              let pairs = bind_pattern ctx (atom_loc pat) pat (sref ()) in
               let te = infer_expr ctx body_f in
               ctx.env <- saved; ctx.implicits <- saved_imp;
               (te, fun te' _ -> mk l ret (ELet (pairs, te')))
@@ -2531,7 +2546,7 @@ and infer_match ctx l scrut clauses =
               in
               let te = infer_expr ctx body_f in
               ctx.env <- saved; ctx.implicits <- saved_imp;
-              (te, fun te' next -> mk l ret (EVariant (se, vc.vc_ocaml, bs, te', next)))
+              (te, fun te' next -> mk l ret (EVariant (sref (), vc.vc_ocaml, bs, te', next)))
             | Map (ml, _) ->
               if scrut_any then (
                 let dm = fresh_binder "mm" in
@@ -2540,10 +2555,10 @@ and infer_match ctx l scrut clauses =
                 let pairs = bind_pattern ctx ml pat (mk ml (TMap (TAny, TAny)) (ELocal dm)) in
                 let te = infer_expr ctx body_f in
                 ctx.env <- saved; ctx.implicits <- saved_imp;
-                (te, fun te' next -> mk l ret (EDynMap (se, dm, mk l ret (ELet (pairs, te')), next))))
+                (te, fun te' next -> mk l ret (EDynMap (sref (), dm, mk l ret (ELet (pairs, te')), next))))
               else (
                 let saved = ctx.env and saved_imp = ctx.implicits in
-                let pairs = bind_pattern ctx ml pat se in
+                let pairs = bind_pattern ctx ml pat (sref ()) in
                 let te = infer_expr ctx body_f in
                 ctx.env <- saved; ctx.implicits <- saved_imp;
                 (te, fun te' _ -> mk l ret (ELet (pairs, te'))))
@@ -2559,14 +2574,14 @@ and infer_match ctx l scrut clauses =
                 let saved = ctx.env and saved_imp = ctx.implicits in
                 let te = infer_expr ctx body_f in
                 ctx.env <- saved; ctx.implicits <- saved_imp;
-                (te, fun te' next -> mk l ret (EDynVec (se, dv, mk l ret (EIf (guard, mk l ret (ELet (pairs, te')), next)), next))))
+                (te, fun te' next -> mk l ret (EDynVec (sref (), dv, mk l ret (EIf (guard, mk l ret (ELet (pairs, te')), next)), next))))
               else (
                 let el = fresh_var () in
                 unify vl se.ety (TVec el);
-                let cnt = mk vl TInt (ECall (mk vl (TFun ([ TVec el ], TInt)) (EBuiltin "count"), [ se ])) in
+                let cnt = mk vl TInt (ECall (mk vl (TFun ([ TVec el ], TInt)) (EBuiltin "count"), [ sref () ])) in
                 let guard = mk vl TBool (ECall (mk vl (TFun ([ TInt; TInt ], TBool)) (EBuiltin "="), [ cnt; mk vl TInt (EInt n) ])) in
                 let saved = ctx.env and saved_imp = ctx.implicits in
-                let pairs = bind_pattern ctx vl pat se in
+                let pairs = bind_pattern ctx vl pat (sref ()) in
                 let te = infer_expr ctx body_f in
                 ctx.env <- saved; ctx.implicits <- saved_imp;
                 (te, fun te' next -> mk l ret (EIf (guard, mk l ret (ELet (pairs, te')), next))))
@@ -2579,7 +2594,7 @@ and infer_match ctx l scrut clauses =
               let pairs = bind_pattern ctx pl p (mk pl nb.bty (ELocal nb)) in
               let te = infer_expr ctx body_f in
               ctx.env <- saved; ctx.implicits <- saved_imp;
-              (te, fun te' next -> mk l ret (EMatchOpt (se, nb, mk l ret (ELet (pairs, te')), next)))
+              (te, fun te' next -> mk l ret (EMatchOpt (sref (), nb, mk l ret (ELet (pairs, te')), next)))
             | List (_, Atom (_, Symbol "quote") :: [ qf ]) ->
               (match lit_expr qf with
                | Some le ->
@@ -2622,10 +2637,13 @@ and infer_match ctx l scrut clauses =
     if ret_any && not (match repr te.ety with TAny -> true | _ -> false)
     then mk te.loc TAny (EBox te) else te
   in
-  List.fold_right
-    (fun (te, build) next -> build (join te) next)
-    items
-    (mk l ret (ECall (mk l (TFun ([ TUnit ], ret)) (EBuiltin "no-match"), [ mk l TUnit ENil ])))
+  let body =
+    List.fold_right
+      (fun (te, build) next -> build (join te) next)
+      items
+      (mk l ret (ECall (mk l (TFun ([ TUnit ], ret)) (EBuiltin "no-match"), [ mk l TUnit ENil ])))
+  in
+  wrap body
 
 and infer_fn_call ctx l rest =
   match rest with

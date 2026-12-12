@@ -444,9 +444,9 @@ let go =
 # 11 "test/dynmatch.lg"
 (let rec go__2 = (fun n__1 -> 
 # 12 "test/dynmatch.lg"
-(if (
+(let (* @local *) scrut__3 = (n__1 <= 0) in (if (
 # 12 "test/dynmatch.lg"
-(n__1 <= 0) = 
+scrut__3 = 
 # 13 "test/dynmatch.lg"
 true) then 
 # 13 "test/dynmatch.lg"
@@ -454,7 +454,7 @@ true) then
 # 12 "test/dynmatch.lg"
 (if (
 # 12 "test/dynmatch.lg"
-(n__1 <= 0) = 
+scrut__3 = 
 # 14 "test/dynmatch.lg"
 false) then 
 # 14 "test/dynmatch.lg"
@@ -468,7 +468,7 @@ n__1 =
 # 16 "test/dynmatch.lg"
 (go__2 (n__1 - 1))) else 
 # 12 "test/dynmatch.lg"
-(Lg_rt.no_match ())))) in go__2)
+(Lg_rt.no_match ()))))) in go__2)
 
 # 18 "test/dynmatch.lg"
 let () = (ignore ((go 3)))
@@ -477,17 +477,17 @@ let () = (ignore ((go 3)))
 let () = (ignore ((print_endline ((Lg_rt.str_string "done")))))
 let go2 = 
 # 22 "test/dynmatch.lg"
-(let rec go2__4 = (fun n__3 -> 
+(let rec go2__5 = (fun n__4 -> 
 # 23 "test/dynmatch.lg"
 (if (
 # 23 "test/dynmatch.lg"
-n__3 = 
+n__4 = 
 # 24 "test/dynmatch.lg"
 0) then 
 # 24 "test/dynmatch.lg"
 "zero" else 
 # 25 "test/dynmatch.lg"
-(go2__4 (n__3 - 1)))) in go2__4)
+(go2__5 (n__4 - 1)))) in go2__5)
 
 # 26 "test/dynmatch.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string (go2 2))))))
