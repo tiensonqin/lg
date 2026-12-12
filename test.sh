@@ -4,7 +4,9 @@
 set -u
 cd "$(dirname "$0")"
 # needs the 5.5.0 switch for clj_core/rrbvec when building emitted OCaml
-command -v opam >/dev/null 2>&1 && eval $(opam env --switch=5.5.0 --set-switch) >/dev/null 2>&1
+if [ "${OPAM_SWITCH_PREFIX:-}" != "$PWD/_opam" ] && command -v opam >/dev/null 2>&1; then
+  eval "$(opam env --switch=5.5.0 --set-switch)"
+fi
 LG=./_build/default/bin/lg.exe
 mkdir -p .test-bin .test-bin/qcfuzz.d
 fail=0
