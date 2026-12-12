@@ -178,6 +178,26 @@ for snap in test/*.emit.ml; do
   echo "ok snapshot-$name"
 done
 
+# Lean string conversion regression: signed integers use Int semantics,
+# floats use lg's %g presentation, and user definitions named toString do
+# not capture the scalar conversion. Optional because Lean is a separate
+# verification toolchain rather than a build dependency.
+if command -v lean >/dev/null 2>&1; then
+  if "$LG" emit test/lean/str.lg -I lib --backend=lean -o .test-bin/lean_str.lean >/dev/null 2>&1 \
+     && cp .test-bin/lean_str.lean .test-bin/lean_str_eval.lean \
+     && printf '\n#eval Str.main\n' >> .test-bin/lean_str_eval.lean \
+     && (cd .test-bin && lean lean_str_eval.lean > lean_str.out 2> lean_str.err) \
+     && [ "$(cat .test-bin/lean_str.out)" = '"n=-1 f=1e-07 b=true c=x"' ]; then
+    echo "ok lean-str"
+  else
+    echo "FAIL(lean-str)"
+    cat .test-bin/lean_str.out .test-bin/lean_str.err 2>/dev/null | head -10
+    fail=1
+  fi
+else
+  echo "skip lean-str (no lean)"
+fi
+
 # reader round-trip: parse -> print -> parse -> form_eq over every .lg
 RT=./_build/default/test/roundtrip.exe
 if [ -x "$RT" ]; then
