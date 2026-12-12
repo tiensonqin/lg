@@ -1590,7 +1590,7 @@ and infer_do ctx l body =
    elements destructure by index, or a map `{ :keys [..] :as s :or {..} |
    (:kw p) }`. bind_pattern appends (temp/elem) binder pairs and registers
    names in ctx.env. *)
-and bind_pattern ctx l pat rhs : (binder * expr) list =
+and bind_pattern ?key_source ctx l pat rhs : (binder * expr) list =
   let mh, ta, inner = split_meta pat in
   (* mode hints are topdef-only — silently dropping them on binders was
      a spec hole, so reject loudly *)
@@ -1796,8 +1796,10 @@ and bind_pattern ctx l pat rhs : (binder * expr) list =
       | None ->
         mk ml (TOption vt) (ECall (mk ml (TFun ([ TSymbol; TMap (TSymbol, vt) ], TOption vt)) (EBuiltin "get"), [ tmp_e; sk_e ]))
     in
+    (* A match may bind the literal to a local. Inspect the original
+       expression for diagnostics and use rhs for all runtime lookups. *)
     let keyset =
-      match rhs.desc with
+      match (Option.value key_source ~default:rhs).desc with
       | EMapLit es ->
         Some
           (List.filter_map
@@ -2558,7 +2560,7 @@ and infer_match ctx l scrut clauses =
                 (te, fun te' next -> mk l ret (EDynMap (sref (), dm, mk l ret (ELet (pairs, te')), next))))
               else (
                 let saved = ctx.env and saved_imp = ctx.implicits in
-                let pairs = bind_pattern ctx ml pat (sref ()) in
+                let pairs = bind_pattern ~key_source:se ctx ml pat (sref ()) in
                 let te = infer_expr ctx body_f in
                 ctx.env <- saved; ctx.implicits <- saved_imp;
                 (te, fun te' _ -> mk l ret (ELet (pairs, te'))))
