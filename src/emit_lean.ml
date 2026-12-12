@@ -901,6 +901,15 @@ def floatToIntTrunc (x : Float) : Int :=
   else
     Int.ofNat (x.toUInt64.toNat)
 
+def roundHalfEvenToNat (x : Float) : Nat :=
+  let lowerFloat := x.floor
+  let lower := lowerFloat.toUInt64.toNat
+  let fraction := x - lowerFloat
+  if fraction < 0.5 then lower
+  else if fraction > 0.5 then lower + 1
+  else if lower % 2 = 0 then lower
+  else lower + 1
+
 def exponentString (exponent : Int) : String :=
   let digits := natString exponent.natAbs
   let padded := if digits.length < 2 then "0" ++ digits else digits
@@ -917,7 +926,7 @@ def floatString (x : Float) : String :=
     let precision := 6
     let firstExponent := floatToIntTrunc ax.log10.floor
     let scale := Float.ofInt (Int.ofNat (precision - 1) - firstExponent)
-    let scaled := (ax * (10.0.pow scale)).round.toUInt64.toNat
+    let scaled := roundHalfEvenToNat (ax * (10.0.pow scale))
     let rollover := scaled ≥ 10 ^ precision
     let digitCount := if rollover then scaled / 10 else scaled
     let exponent := if rollover then firstExponent + 1 else firstExponent
