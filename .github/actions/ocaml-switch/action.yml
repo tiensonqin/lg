@@ -1,0 +1,85 @@
+name: OCaml switch
+description: Restore or install a ready-to-use local OCaml 5.5.0 switch
+
+inputs:
+  profile:
+    description: Dependency set for test or lean-proof
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve OCaml dependencies
+      id: deps
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+      run: |
+        set -euo pipefail
+        # Refresh unpinned opam packages weekly. Resolve moving git pins
+        # before lookup and install those exact commits on a miss.
+        week=$(date -u +%G-W%V)
+        recipe=$(sha256sum "$GITHUB_ACTION_PATH/action.yml" | cut -d ' ' -f1)
+        image=$(lsb_release -rs)
+        key="ocaml-5.5.0-$RUNNER_OS-$RUNNER_ARCH-$image-$PROFILE-$week-$recipe"
+        if [[ "$PROFILE" == test ]]; then
+          for package in rrbvec clj-core; do
+            sha=$(git ls-remote --exit-code "https://github.com/logseq/$package.git" refs/heads/main | cut -f1)
+            echo "$package=$sha" >> "$GITHUB_OUTPUT"
+            key="$key-$sha"
+          done
+        fi
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+
+    - name: Restore installed compiler and packages
+      id: switch-cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          _opam/bin
+          _opam/lib
+          _opam/share
+          _opam/etc
+        key: ${{ steps.deps.outputs.key }}
+
+    - name: Set up OCaml 5.5.0
+      if: steps.switch-cache.outputs.cache-hit != 'true'
+      uses: ocaml/setup-ocaml@v3
+      with:
+        ocaml-compiler: "5.5.0"
+        cache-prefix: ${{ inputs.profile == 'test' && 'v1' || 'lean-proof-v1' }}
+        opam-repositories: |
+          default: https://github.com/ocaml/opam-repository.git
+
+    - name: Install OCaml dependencies
+      if: steps.switch-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        RRBVEC: ${{ steps.deps.outputs.rrbvec }}
+        CLJ_CORE: ${{ steps.deps.outputs.clj-core }}
+      run: |
+        set -euo pipefail
+        if [[ "$PROFILE" == test ]]; then
+          opam pin add -yn rrbvec "git+https://github.com/logseq/rrbvec.git#${RRBVEC}"
+          opam pin add -yn clj-core "git+https://github.com/logseq/clj-core.git#${CLJ_CORE}"
+          opam upgrade -y
+          opam install -y ocamlfind dune clj-core ctypes ctypes-foreign melange eio eio_main eio_posix iomux
+        else
+          opam install -y dune
+        fi
+
+    - name: Export OCaml environment
+      shell: bash
+      run: |
+        set -euo pipefail
+        prefix="$GITHUB_WORKSPACE/_opam"
+        test "$("$prefix/bin/ocamlc" -version)" = 5.5.0
+        test -x "$prefix/bin/dune"
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+        {
+          echo "OPAM_SWITCH_PREFIX=$prefix"
+          echo "OCAML_TOPLEVEL_PATH=$prefix/lib/toplevel"
+          echo "OCAMLTOP_INCLUDE_PATH=$prefix/lib/toplevel"
+          echo "CAML_LD_LIBRARY_PATH=$prefix/lib/stublibs:$prefix/lib/ocaml/stublibs"
+        } >> "$GITHUB_ENV"
