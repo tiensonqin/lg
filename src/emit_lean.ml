@@ -901,14 +901,53 @@ def floatToIntTrunc (x : Float) : Int :=
   else
     Int.ofNat (x.toUInt64.toNat)
 
-def roundHalfEvenToNat (x : Float) : Nat :=
-  let lowerFloat := x.floor
-  let lower := lowerFloat.toUInt64.toNat
-  let fraction := x - lowerFloat
-  if fraction < 0.5 then lower
-  else if fraction > 0.5 then lower + 1
-  else if lower % 2 = 0 then lower
-  else lower + 1
+def roundQuotientHalfEven (numerator denominator : Nat) : Nat :=
+  let quotient := numerator / denominator
+  let twiceRemainder := 2 * (numerator % denominator)
+  if twiceRemainder < denominator then quotient
+  else if twiceRemainder > denominator then quotient + 1
+  else if quotient % 2 = 0 then quotient
+  else quotient + 1
+
+def scaledQuotient (mantissa : Nat) (binaryExponent decimalScale : Int) : Nat :=
+  let (numerator, denominator) :=
+    if binaryExponent ≥ 0 then
+      if decimalScale ≥ 0 then
+        (mantissa * 2 ^ binaryExponent.natAbs * 10 ^ decimalScale.natAbs, 1)
+      else
+        (mantissa * 2 ^ binaryExponent.natAbs, 10 ^ (-decimalScale).natAbs)
+    else
+      if decimalScale ≥ 0 then
+        (mantissa * 10 ^ decimalScale.natAbs, 2 ^ (-binaryExponent).natAbs)
+      else
+        (mantissa, 2 ^ (-binaryExponent).natAbs * 10 ^ (-decimalScale).natAbs)
+  roundQuotientHalfEven numerator denominator
+
+def floatParts (x : Float) : Nat × Int :=
+  let bits := x.toBits.toNat
+  let fraction := bits % 2 ^ 52
+  let exponentBits := (bits / 2 ^ 52) % 2048
+  if exponentBits = 0 then
+    (fraction, -1074)
+  else
+    (2 ^ 52 + fraction, Int.ofNat exponentBits - 1075)
+
+def adjustedDigits (mantissa : Nat) (binaryExponent : Int) (precision : Nat)
+    (initialExponent : Int) : Nat × Int :=
+  let rec go : Nat → Int → Nat × Int
+    | 0, exponent =>
+      let scale := Int.ofNat (precision - 1) - exponent
+      (scaledQuotient mantissa binaryExponent scale, exponent)
+    | fuel + 1, exponent =>
+      let scale := Int.ofNat (precision - 1) - exponent
+      let quotient := scaledQuotient mantissa binaryExponent scale
+      if quotient < 10 ^ (precision - 1) then
+        go fuel (exponent - 1)
+      else if quotient ≥ 10 ^ precision then
+        go fuel (exponent + 1)
+      else
+        (quotient, exponent)
+  go 16 initialExponent
 
 def exponentString (exponent : Int) : String :=
   let digits := natString exponent.natAbs
@@ -925,11 +964,8 @@ def floatString (x : Float) : String :=
     let ax := x.abs
     let precision := 6
     let firstExponent := floatToIntTrunc ax.log10.floor
-    let scale := Float.ofInt (Int.ofNat (precision - 1) - firstExponent)
-    let scaled := roundHalfEvenToNat (ax * (10.0.pow scale))
-    let rollover := scaled ≥ 10 ^ precision
-    let digitCount := if rollover then scaled / 10 else scaled
-    let exponent := if rollover then firstExponent + 1 else firstExponent
+    let (mantissa, binaryExponent) := floatParts ax
+    let (digitCount, exponent) := adjustedDigits mantissa binaryExponent precision firstExponent
     let digits := padStart (natString digitCount) precision
     let body :=
       if exponent ≥ -4 && exponent < Int.ofNat precision then
