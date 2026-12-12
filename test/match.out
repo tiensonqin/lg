@@ -10,3 +10,4 @@ mtx 10
 1
 7
 1
+Failure("update: missing key")

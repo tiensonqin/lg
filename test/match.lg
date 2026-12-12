@@ -63,3 +63,10 @@
 (reset! scrut-calls 0)
 (println (case (one-scrut) 0 0 1 7 9))
 (println @scrut-calls)
+
+;; a fused update chain in a case scrutinee keeps update's missing-key raise
+(defn case-map-update ^(fn [(map keyword int)] string) [m]
+  (case (update (assoc m :a 2) :b inc)
+    x (do (count x) "map")
+    "default"))
+(println (try (case-map-update {:a 1}) (catch e (exn-message e))))
