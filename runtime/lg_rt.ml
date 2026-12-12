@@ -416,7 +416,7 @@ let mb_of_list ps = let h = mb_new () in List.iter (fun (k, v) -> Hashtbl.replac
 let mb_of_map m = let h = mb_new () in Clj_core.List.iter (fun (k, v) -> Hashtbl.replace h k v) (Clj_core.Map.to_list m); h
 let mb_assoc b k v = Hashtbl.replace b k v
 let mb_dissoc b k = Hashtbl.remove b k
-let mb_update b k f = match Hashtbl.find_opt b k with Some v -> Hashtbl.replace b k (f v) | None -> ()
+let mb_update b k f = match Hashtbl.find_opt b k with Some v -> Hashtbl.replace b k (f v) | None -> failwith "update: missing key"
 let mb_extend_map b m = Clj_core.List.iter (fun (k, v) -> mb_assoc b k v) (Clj_core.Map.to_list m)
 let mb_assoc_pair b (k, v) = Hashtbl.replace b k v
 let mb_freeze b = Clj_core.Map.of_list (Hashtbl.fold (fun k v acc -> (k, v) :: acc) b [])
