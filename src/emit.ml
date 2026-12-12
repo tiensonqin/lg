@@ -414,6 +414,7 @@ and emit_call b (e : expr) ce args =
     | Ast.EGlobal _ -> false
     | _ -> a.emode = Ast.Local
   in
+  let forwarded_local a = match a.desc with Ast.ELocal _ -> true | _ -> false in
   match ce.desc with
   | EBuiltin name -> emit_builtin_call ~call_local b ret name args
   | EGlobal (m, n, _) when find_ctor m n <> None ->
@@ -471,7 +472,7 @@ and emit_call b (e : expr) ce args =
              | Some ps -> i < List.length ps && List.nth ps i
              | None -> false
            in
-           buf_add c (conv p a.ety (arg_str ~local:(ident && pborrows && arg_local a) a)))
+           buf_add c (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:(ident && pborrows && arg_local a) a)))
          args;
        buf_add c ")";
        buf_add b (conv ret sret (Buffer.contents c))
@@ -489,14 +490,14 @@ and emit_call b (e : expr) ce args =
                 fbip_rec_arg b (Hashtbl.find fbip_params pb.Ast.bid) pb a
               else
                 let p = if i < List.length pts then List.nth pts i else TAny in
-                buf_add b (conv p a.ety (arg_str ~local:false a)))
+                buf_add b (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:false a)))
             args
         | None ->
           List.iteri
             (fun i a ->
               buf_add b " ";
               let p = if i < List.length pts then List.nth pts i else TAny in
-              buf_add b (conv p a.ety (arg_str ~local:false a)))
+              buf_add b (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:false a)))
             args);
        buf_add b ")"
      | _ ->
@@ -510,7 +511,7 @@ and emit_call b (e : expr) ce args =
            let p = if i < List.length pts then List.nth pts i else TAny in
            (* non-defn callees (vars, fields, closures) take global
               params — never stack_ an argument *)
-           buf_add b (conv p a.ety (arg_str ~local:false a)))
+           buf_add b (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:false a)))
          args;
        buf_add b ")");
 
@@ -715,7 +716,7 @@ and as_dyn_list e =
 (* element conversion across the any boundary: a concrete value is boxed
    when the target type is `any`, a dyn is unboxed when the target type is
    concrete *)
-and conv ty src s =
+and conv ?(forwarded = false) ty src s =
   let p = repr ty and a = repr src in
   (match p, a with
    | TFun (pts, pr), TFun (ats, ar) ->
@@ -726,8 +727,13 @@ and conv ty src s =
        let pt = List.nth pts i in
        let at = try List.nth ats i with _ -> TAny in
        conv at pt v) vs in
-     "(fun " ^ (if vs = [] then "()" else String.concat " " vs) ^ " -> "
-     ^ conv pr ar ("(" ^ s ^ (if args = [] then " ()" else " " ^ String.concat " " args) ^ ")") ^ ")"
+     let call = "(" ^ s ^ (if args = [] then " ()" else " " ^ String.concat " " args) ^ ")" in
+     let body = conv pr ar call in
+     (* Forward a local value directly when neither the arguments nor
+        result need adapting. Otherwise each recursive step can stack
+        another closure around the same callback. *)
+     if forwarded && List.length pts = List.length ats && args = vs && body = call then s
+     else "(fun " ^ (if vs = [] then "()" else String.concat " " vs) ^ " -> " ^ body ^ ")"
    | TTuple ps, TTuple as_ when List.length ps = List.length as_ ->
      let vs = List.mapi (fun i _ -> "cv" ^ string_of_int i ^ "_" ^ string_of_int (fresh_uid ())) ps in
      "(let (" ^ String.concat ", " vs ^ ") = " ^ s ^ " in ("

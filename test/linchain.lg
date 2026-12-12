@@ -47,3 +47,14 @@
     v2))
 
 (println (mixed))
+
+;; The recursive call must pass the original predicate directly.
+(defn count-matching ^(fn [(fn [int] bool) int int] int) [pred n total]
+  (if (= n 0) total
+    (count-matching pred (- n 1) (if (pred n) (+ total 1) total))))
+(println (count-matching (fn [x] (even? x)) 3201 0))
+
+;; A local crossing the dynamic boundary still needs both conversions.
+(defn call-any ^(fn [(fn [any] any) any] any) [f x] (f x))
+(defn forward-int ^(fn [(fn [int] int)] any) [f] (call-any f 7))
+(println (forward-int (fn [x] (+ x 10))))

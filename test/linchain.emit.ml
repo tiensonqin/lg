@@ -518,5 +518,24 @@ v2__27))))) in mixed__23)
 
 # 49 "test/linchain.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (mixed ()))))))
+let count_matching = 
+# 52 "test/linchain.lg"
+(let rec count_matching__31 = (fun pred__28 n__29 total__30 -> 
+# 53 "test/linchain.lg"
+(if (n__29 = 0) then total__30 else 
+# 54 "test/linchain.lg"
+(count_matching__31 pred__28 (n__29 - 1) (if (pred__28 n__29) then (total__30 + 1) else total__30)))) in count_matching__31)
+
+# 55 "test/linchain.lg"
+let () = (ignore ((print_endline ((Lg_rt.str_int (count_matching (fun cv0_11 -> ((fun x__32 -> (x__32 mod 2 = 0)) cv0_11)) 3201 0))))))
+let call_any = 
+# 58 "test/linchain.lg"
+(let rec call_any__35 = (fun f__33 x__34 -> (f__33 x__34)) in call_any__35)
+let forward_int = 
+# 59 "test/linchain.lg"
+(let rec forward_int__37 = (fun f__36 -> (call_any (fun cv0_13 -> (Lg_rt.DInt (f__36 (Lg_rt.as_int cv0_13)))) (Lg_rt.DInt 7))) in forward_int__37)
+
+# 60 "test/linchain.lg"
+let () = (ignore ((print_endline ((Lg_rt.str_dyn (forward_int (fun cv0_15 -> ((fun x__38 -> (x__38 + 10)) cv0_15))))))))
 end
 
