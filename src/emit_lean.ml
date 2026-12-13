@@ -383,6 +383,13 @@ and emit_call b c args =
          | _ -> arg_str a
        in
        buf_add b (chain "++" args string_arg)
+     | "subs", [ source; start ] ->
+       buf_add b
+         ("(_root_.LgRuntime.subsString " ^ arg_str source ^ " " ^ arg_str start
+          ^ " ((" ^ arg_str source ^ ").length : Int))")
+     | "subs", [ source; start; stop ] ->
+       buf_add b
+         ("(_root_.LgRuntime.subsString " ^ arg_str source ^ " " ^ arg_str start ^ " " ^ arg_str stop ^ ")")
      | "inc", [ x ] -> buf_add b ("(" ^ arg_str x ^ " + 1)")
      | "dec", [ x ] -> buf_add b ("(" ^ arg_str x ^ " - 1)")
      | _ -> unsupported ("builtin call: " ^ name))
@@ -879,6 +886,13 @@ def charString (x : Char) : String :=
 
 def natString (x : Nat) : String :=
   (inferInstance : ToString Nat).toString x
+
+def subsString (s : String) (start stop : Int) : String :=
+  let len := Int.ofNat s.length
+  if start < 0 ∨ stop < start ∨ stop > len then
+    panic! "subs index out of bounds"
+  else
+    String.ofList ((s.toList.drop start.natAbs).take (stop - start).natAbs)
 
 def padStart (s : String) (width : Nat) : String :=
   if s.length < width then
