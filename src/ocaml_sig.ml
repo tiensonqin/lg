@@ -367,6 +367,18 @@ let rec ty_of_te ?(depth = 0) ?(subst = []) ?(nested = false) te : ty =
        (* `Stdlib.ref` is a mutable record, not a clj Atom — same lie
           class as array/result. *)
        TCon ("Stdlib.ref", [ ty_of_te ~depth ~subst ~nested:true a ])
+     | _
+       when (n = "Stdlib.Seq.t" || n = "Stdlib__Seq.t"
+             || n = "Clj_core.Seq.t" || n = "Clj_core__Seq.t"
+             || (n = "t"
+                && (!cur_unit_path = "Stdlib.Seq" || !cur_unit_path = "Stdlib__Seq"
+                    || !cur_unit_path = "Clj_core.Seq" || !cur_unit_path = "Clj_core__Seq")))
+          && List.length args = 1 ->
+       (* lg sequences are exactly this representation: Clj_core.Seq.t is a
+          transparent alias of Stdlib.Seq.t.  Preserve the collection type
+          instead of expanding the alias to unit -> node, which lg cannot
+          represent or unify with its sequence type. *)
+       TSeq (ty_of_te ~depth ~subst ~nested:true (List.hd args))
      (* expand a transparent manifest alias (Stdlib__String.t = string);
         on failure fall through to an opaque handle *)
      | _ when depth < 8 ->
