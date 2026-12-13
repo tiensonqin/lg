@@ -60,6 +60,11 @@
 (println (olist/of_seq
            (oseq/take 3 (oseq/map (fn [x] (* x x))
                                   (olist/to_seq '(1 2 3 4 5))))))
+;; cmi aliases for Stdlib.Seq.t and Clj_core.Seq.t must remain lg sequences:
+;; direct constructor/interop values can flow through an annotated lg seq API.
+(defn lg-seq-empty ^(fn [] (seq int)) [] oseq/empty)
+(defn lg-seq-one ^(fn [] (seq int)) [] (lazy-seq (oseq/cons 1 (lg-seq-empty))))
+(println (olist/of_seq (lg-seq-one)))
 ;; `int array` is an opaque handle — Array.of_list converts at the
 ;; boundary; Random.State.t stays an opaque 0-param handle.
 (def rs (rnd/make (arr/of_list '(1 2 3))))
