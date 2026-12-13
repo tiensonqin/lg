@@ -1,5 +1,8 @@
+(:require [lg.str :as str])
+
 (defn toString ^(fn [int] string) [x]
   (str "wrong" x))
 
 (defn main []
-  (str "n=" (- 1 2) " f=" 0.0000001 " h=" 1.015625 " m=" 1.000005 " b=" true " c=" \x))
+  (str "n=" (- 1 2) " f=" 0.0000001 " h=" 1.015625 " m=" 1.000005 " b=" true " c=" \x
+       " s=" (str/subs "abcdef" 1 4) " t=" (str/subs "abcdef" 3)))
