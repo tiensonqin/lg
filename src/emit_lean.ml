@@ -367,7 +367,10 @@ and emit_call b c args =
      | "or", _ -> buf_add b (chain "||" args arg_str)
      | "not", [ x ] -> buf_add b ("(!" ^ arg_str x ^ ")")
      | "empty?", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").isEmpty")
-     | "count", [ x ] -> buf_add b ("((" ^ arg_str x ^ ").length : Int)")
+     | "count", [ x ] -> buf_add b
+         (match repr x.ety with
+          | TString -> "((" ^ arg_str x ^ ").utf8ByteSize : Int)"
+          | _ -> "((" ^ arg_str x ^ ").length : Int)")
      | "first", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").head?")
      | "rest", [ x ] -> buf_add b ("(" ^ arg_str x ^ ").tail")
      | "cons", [ x; xs ] -> buf_add b ("(" ^ arg_str x ^ " :: " ^ arg_str xs ^ ")")
@@ -386,7 +389,7 @@ and emit_call b c args =
      | "subs", [ source; start ] ->
        buf_add b
          ("(_root_.LgRuntime.subsString " ^ arg_str source ^ " " ^ arg_str start
-          ^ " ((" ^ arg_str source ^ ").length : Int))")
+          ^ " ((" ^ arg_str source ^ ").utf8ByteSize : Int))")
      | "subs", [ source; start; stop ] ->
        buf_add b
          ("(_root_.LgRuntime.subsString " ^ arg_str source ^ " " ^ arg_str start ^ " " ^ arg_str stop ^ ")")
@@ -888,11 +891,12 @@ def natString (x : Nat) : String :=
   (inferInstance : ToString Nat).toString x
 
 def subsString (s : String) (start stop : Int) : String :=
-  let len := Int.ofNat s.length
+  let bytes := s.toByteArray
+  let len := Int.ofNat bytes.size
   if start < 0 ∨ stop < start ∨ stop > len then
     panic! "subs index out of bounds"
   else
-    String.ofList ((s.toList.drop start.natAbs).take (stop - start).natAbs)
+    String.fromUTF8! (bytes.extract start.natAbs stop.natAbs)
 
 def padStart (s : String) (width : Nat) : String :=
   if s.length < width then
