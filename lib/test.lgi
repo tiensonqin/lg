@@ -16,4 +16,4 @@
 (def contexts (atom (vec string)) :escapes [true])
 (def pass (fn [] unit) :escapes [true])
 (def ctx-str (fn [] string) :escapes [true])
-(def fail (fn [a] unit) :escapes [true])
+(def fail (fn [any] unit) :escapes [true])

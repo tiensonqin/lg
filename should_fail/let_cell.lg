@@ -1,0 +1,3 @@
+(let [cell (atom None)]
+  (reset! cell (Some 1))
+  (reset! cell (Some "x")))

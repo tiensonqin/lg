@@ -69,6 +69,22 @@ let strict_decl t =
 
 let lookup env n = List.assoc_opt n env
 
+(* Schemes visible while inferring [ctx]: lexical bindings plus global
+   bindings.  Quantified variables do not count as environment constraints
+   (see Typ.scheme_free_tvars); unquantified variables of monomorphic
+   bindings do, so a later closure cannot incorrectly generalize a value
+   shared with them. *)
+let visible_schemes ctx =
+  let local = List.map (fun (_, vb) -> vb.vscheme) ctx.env in
+  Hashtbl.fold
+    (fun _ tbl acc -> Hashtbl.fold (fun _ g acc -> g.gsch :: acc) tbl acc)
+    ctx.globals local
+
+let generalize_in_ctx ctx t =
+  match free_tvars t [] with
+  | [] -> mono t
+  | _ -> generalize (visible_schemes ctx) t
+
 (* ---------- name mangling ---------- *)
 
 (* OCaml reserved words — a munged name matching one of these gets a
@@ -131,6 +147,7 @@ let primitive_type_names =
 
 let ty_of_form ?(tbl = Hashtbl.create 7) f : ty =
   let rec go = function
+    | Quote (l, Atom (_, Symbol s)) -> go (Atom (l, Symbol ("'" ^ s)))
     | Atom (_, Symbol s) ->
       (match s with
        | "int" -> TInt | "float" -> TFloat | "bool" -> TBool | "char" -> TChar
@@ -239,46 +256,6 @@ let rec split_meta = function
 let scheme_of_ty sty = { svars = free_tvars sty []; sty }
 let fn_t args ret = TFun (args, ret)
 
-(* Canonicalize a def's stored type: an inferred tvar left unconstrained
-   inside a collection argument is really `any` — emit's repr maps every
-   free TVar to the dyn repr, so the emitted object holds dyn values there
-   (dyn-keyed/valued collections) and callers instantiating the var to a
-   concrete type would pass unboxed values the object cannot hold.
-   Bare tvars — the whole type or a direct fn domain/codomain — stay
-   quantified: OCaml 'a (or a concrete inferred type) accepts whatever the
-   call site passes, boxed or not. Vars bound by an explicit `^` annotation
-   (`keep`) always stay quantified: the programmer declared them. *)
-let canon_free keep t =
-  let rec deep t =
-    match repr t with
-    | TVar v -> if List.mem v.id keep then t else TAny
-    | TList a -> TList (deep a) | TVec a -> TVec (deep a)
-    | TSeq a -> TSeq (deep a) | TSet a -> TSet (deep a)
-    | TAtom a -> TAtom (deep a) | TOption a -> TOption (deep a)
-    | TImplicit a -> TImplicit (deep a)
-    | TMap (k, v) -> TMap (deep k, deep v)
-    | TTuple ts -> TTuple (List.map deep ts)
-    (* TCon parameters are NOT canonicalized: they parameterize opaque
-       handles (foreign types like `('a,'b) Hashtbl.t`, variant ctors
-       like `('a,'b) either`) whose instantiations live on the OCaml
-       side, where weak-var inference pins them per use. Boxing them to
-       `any` here would make the declared type `(dyn,dyn) t` clash with
-       every concrete use — the coll boxing rule only applies to lg
-       collection constructors, which are handled above. *)
-    | TCon (n, ts) -> TCon (n, ts)
-    | TFun (ts, r) -> TFun (List.map deep ts, deep r)
-    | u -> u
-  in
-  let slot u = match repr u with TVar _ -> u | _ -> deep u in
-  match repr t with
-  | TFun (ts, r) -> TFun (List.map slot ts, slot r)
-  | TVar _ -> t
-  | _ -> deep t
-
-(* free tvar ids declared by an annotation — they quantify, everything else
-   defaults to `any` in the stored scheme *)
-let ann_vars = function Some t -> free_tvars t [] | None -> []
-
 (* Table of builtin names -> thunk producing a fresh type each call.
    Builtins whose inference needs argument types (numeric ops, map, get, ...)
    are also listed here so bare-symbol resolution succeeds; their real typing
@@ -305,7 +282,18 @@ let builtin_ns_names ns =
 
 let builtin_namespaces = [ "lg.str"; "lg.io"; "lg.set" ]
 
+(* Derived functions use the ordinary lg reader and inferencer. Keep the
+   parsed forms, never a typed body shared by different instantiations. *)
+let core_functions =
+  let entry = function
+    | List (_, Atom (_, Symbol "defn") :: Atom (_, Symbol name) :: Vector (_, ps) :: body) ->
+      name, (ps, body)
+    | f -> type_error (atom_loc f) "expected a core function definition"
+  in
+  List.map entry (Reader.read_file ~file:"lib/core.lg" Embedded_runtime.core_src)
+
 let () =
+  List.iter (fun (name, _) -> reg name (fun () -> fresh_var ())) core_functions;
   let v () = fresh_var () in
   let f args ret = fn_t args ret in
   (* numeric family: '+' etc. typed per call by infer_numeric *)
@@ -355,7 +343,6 @@ let () =
   reg "opt->map" (fun () -> let a = v () and k = v () and x = v () in f [ TOption a ] (TMap (k, x)));
   reg "opt->vec" (fun () -> let a = v () and e = v () in f [ TOption a ] (TVec e));
   reg "contains?" (fun () -> f [ v (); v () ] TBool);
-  reg "map?" (fun () -> f [ v () ] TBool);
   reg "merge" (fun () -> let k = v () and x = v () in f [ TMap (k, x); TMap (k, x) ] (TMap (k, x)));
   reg "vec" (fun () -> let a = v () in f [ TList a ] (TVec a));
   reg "peek" (fun () -> let a = v () in f [ TVec a ] (TOption a));
@@ -402,11 +389,7 @@ let () =
   reg "get-in" (fun () -> f [ TMap (TKeyword, TAny); v () ] (TOption TAny));
   reg "assoc-in" (fun () -> f [ TMap (TKeyword, TAny); v (); TAny ] (TMap (TKeyword, TAny)));
   reg "update-in" (fun () -> f [ TMap (TKeyword, TAny); v (); v () ] (TMap (TKeyword, TAny)));
-  reg "comp" (fun () -> f [ v (); v () ] (v ()));
-  reg "juxt" (fun () -> let a = v () and b = v () in f [ f [ a ] b; f [ a ] b ] (f [ a ] (TVec b)));
-  reg "partial" (fun () -> f [ v (); v () ] (v ()));
   reg "mapcat" (fun () -> let a = v () and b = v () in f [ f [ a ] (TList b); v () ] (TList b));
-  reg "interpose" (fun () -> let a = v () in f [ a; v () ] (TList a));
   reg "reverse" (fun () -> let a = v () in f [ a ] a);
   reg "distinct" (fun () -> let a = v () in f [ a ] a);
   reg "second" (fun () -> f [ v () ] (v ()));
@@ -421,24 +404,16 @@ let () =
   reg "zipmap" (fun () -> let k = v () and x = v () in f [ v (); v () ] (TMap (k, x)));
   reg "sort" (fun () -> f [ v () ] (v ()));
   reg "sort-by" (fun () -> let a = v () and k = v () in f [ f [ a ] k; v () ] (v ()));
-  reg "group-by" (fun () -> let a = v () and k = v () in f [ f [ a ] k; v () ] (TMap (k, TList a)));
-  reg "frequencies" (fun () -> let a = v () in f [ TList a ] (TMap (a, TInt)));
   (* lg.io — io/system builtins. slurp/spit/argv/env/file-exists? work on
      every backend; sh/read-line/now-ms emit Unix code, native-only. *)
   List.iter (fun n -> reg_ns "lg.io" n (fun () -> f [ TString ] TString)) [ "slurp"; "sh" ];
   reg_ns "lg.io" "spit" (fun () -> f [ TString; TString ] TUnit);
   reg_ns "lg.io" "env" (fun () -> f [ TString ] (TOption TString));
   reg_ns "lg.io" "file-exists?" (fun () -> f [ TString ] TBool);
-  (* lg.str — clojure.string. re-* emit Str code, native-only. *)
-  List.iter
-    (fun n -> reg_ns "lg.str" n (fun () -> f [ TString ] TString))
-    [ "trim"; "triml"; "trimr"; "upper-case"; "lower-case" ];
-  List.iter
-    (fun n -> reg_ns "lg.str" n (fun () -> f [ TString; TString ] TBool))
-    [ "includes?"; "starts-with?"; "ends-with?" ];
-  reg_ns "lg.str" "blank?" (fun () -> f [ TString ] TBool);
-  reg_ns "lg.str" "split" (fun () -> f [ TString; TString ] (TList TString));
-  reg_ns "lg.str" "replace" (fun () -> f [ TString; TString; TString ] TString);
+  List.iter (fun (name, signatures) ->
+      reg_ns "lg.str" name (fun () -> Primitive.default_type (List.hd signatures)))
+    Primitive.strings;
+  (* Regular expressions use a backend-specific runtime. *)
   List.iter
     (fun n -> reg_ns "lg.str" n (fun () -> f [ TString; TString ] (TOption TString)))
     [ "re-find"; "re-matches" ];
@@ -451,8 +426,6 @@ let () =
   reg_ns "lg.io" "read-line" (fun () -> f [ TUnit ] (TOption TString));
   reg_ns "lg.io" "argv" (fun () -> f [ TUnit ] (TList TString));
   reg_ns "lg.io" "now-ms" (fun () -> f [ TUnit ] TInt);
-  reg_ns "lg.str" "subs" (fun () -> f [ TString; TInt ] TString);
-  reg_ns "lg.str" "join" (fun () -> f [ v () ] TString);
   (* lazy seq producers/realizers — special arms below assign exact types *)
   reg "lazy-seq" (fun () -> let a = v () in f [ TSeq a ] (TSeq a));
   reg "doall" (fun () -> let a = v () in f [ TSeq a ] (TList a));
@@ -477,14 +450,9 @@ let () =
   reg "dedupe" (fun () -> let a = v () in f [ v () ] (TSeq a));
   reg "remove" (fun () -> let a = v () in f [ f [ a ] TBool; v () ] (TSeq a));
   reg "not-empty" (fun () -> let a = v () in f [ v () ] (TOption (TSeq a)));
-  (* tag predicates: on `any` they dispatch on the dyn tag; on a static
-     type the answer is constant-folded at emit *)
-  List.iter (fun p -> reg p (fun () -> f [ v () ] TBool))
-    [ "int?"; "float?"; "bool?"; "char?"; "string?"; "keyword?"; "symbol?";
-      "unit?"; "list?"; "vec?"; "set?"; "coll?"; "seq?"; "number?"; "fn?" ];
-  List.iter (fun p -> reg p (fun () -> f [ TInt ] TBool))
-    [ "zero?"; "pos?"; "neg?"; "even?"; "odd?" ];
-  ()
+  List.iter (fun (name, signatures) ->
+      reg name (fun () -> Primitive.default_type (List.hd signatures)))
+    Primitive.predicates
 
 let is_numeric_op = function "+" | "-" | "*" | "/" | "+." | "-." | "*." | "/." -> true | _ -> false
 let is_cmp_op = function "<" | "<=" | ">" | ">=" -> true | _ -> false
@@ -496,18 +464,16 @@ let is_special_builtin = function
   | "take" | "drop" | "cons" | "tuple"
   | "concat" | "merge" | "list"
   | "str" | "println" | "print" | "pr-str" | "swap!"
-  | "select-keys" | "update" | "get-in" | "assoc-in" | "update-in" | "comp" | "juxt"
-  | "partial" | "mapcat" | "interpose" | "reverse" | "distinct" | "second"
+  | "select-keys" | "update" | "get-in" | "assoc-in" | "update-in"
+  | "partial" | "mapcat" | "reverse" | "distinct" | "second"
   | "last" | "butlast" | "min" | "max" | "every?" | "some" | "take-while"
-  | "drop-while" | "zipmap" | "sort" | "sort-by" | "group-by" | "frequencies"
-  | "vec" | "set" | "read-line" | "argv" | "now-ms" | "subs" | "join"
+  | "drop-while" | "zipmap" | "sort" | "sort-by"
+  | "vec" | "set" | "read-line" | "argv" | "now-ms"
   | "lazy-seq" | "doall" | "dorun" | "iterate" | "repeat" | "repeatedly"
   | "cycle" | "interleave" | "map-indexed" | "keep" | "filter-map" | "take-nth"
   | "partition" | "partition-all" | "nthrest" | "drop-last" | "take-last"
   | "split-at" | "split-with" | "reductions" | "dedupe" | "remove" | "not-empty"
-  | "int?" | "float?" | "bool?" | "char?" | "string?" | "keyword?" | "symbol?"
-  | "unit?" | "list?" | "vec?" | "set?" | "coll?" | "seq?" | "number?" | "fn?"
-  | "zero?" | "pos?" | "neg?" | "even?" | "odd?" | "keyword" | "symbol" -> true
+  | "keyword" | "symbol" -> true
   | _ -> false
 
 (* ---------- inference ---------- *)
@@ -515,23 +481,24 @@ let is_special_builtin = function
 (* Builtins that emit a real first-class value (dispatch closure); keep in
    sync with `emit_builtin_value` in src/emit.ml. A special builtin used as
    a value but missing here is a static error — never a runtime failwith. *)
-let value_builtin_ok = function
+let value_builtin_ok name =
+  Primitive.mem name || match name with
   | "*" | "*." | "+" | "+." | "-" | "-." | "/" | "/." | "<" | "<=" | "=" | ">" | ">="
-  | "abs" | "atom" | "blank?" | "bool?" | "char?" | "coll?" | "comp" | "conj" | "cons"
+  | "abs" | "atom" | "conj" | "cons"
   | "constantly" | "count" | "cycle" | "dec" | "dedupe" | "deref" | "distinct" | "doall"
-  | "dorun" | "drop" | "drop-while" | "empty?" | "even?" | "every?" | "exit"
-  | "file-exists?" | "filter" | "filter-map" | "first" | "float?" | "fn?" | "fold"
-  | "frequencies" | "group-by" | "identity" | "inc" | "includes?" | "int?" | "interleave"
-  | "interpose" | "iterate" | "juxt" | "keep" | "keys" | "keyword?" | "list?"
-  | "lower-case" | "map" | "map-indexed" | "map?" | "mapcat" | "max" | "min" | "mod"
-  | "neg?" | "next" | "unit?" | "none?" | "not" | "not=" | "nth" | "nthrest" | "number?"
-  | "odd?" | "pos?" | "pr-str" | "print" | "println" | "reduce" | "reductions" | "remove"
-  | "repeat" | "replace" | "reset!" | "rest" | "reverse" | "second" | "seq" | "seq?"
-  | "set?" | "slurp" | "some" | "some?" | "sort" | "sort-by" | "split" | "split-at"
+  | "dorun" | "drop" | "drop-while" | "empty?" | "every?" | "exit"
+  | "file-exists?" | "filter" | "filter-map" | "first" | "fold"
+  | "identity" | "inc" | "interleave"
+  | "iterate" | "keep" | "keys"
+  | "map" | "map-indexed" | "mapcat" | "max" | "min" | "mod"
+  | "next" | "none?" | "not" | "not=" | "nth" | "nthrest"
+  | "pr-str" | "print" | "println" | "reduce" | "reductions" | "remove"
+  | "repeat" | "reset!" | "rest" | "reverse" | "second" | "seq"
+  | "slurp" | "some" | "some?" | "sort" | "sort-by" | "split-at"
   | "union" | "intersection" | "difference" | "subset?" | "superset?" | "select"
-  | "split-with" | "str" | "string?" | "swap!" | "symbol?" | "take" | "take-nth"
-  | "take-while" | "trim" | "triml" | "trimr" | "upper-case" | "vals" | "vec" | "vec?"
-  | "zero?" | "zipmap" -> true
+  | "split-with" | "str" | "swap!" | "take" | "take-nth"
+  | "take-while" | "vals" | "vec"
+  | "zipmap" -> true
   | _ -> false
 
 let instantiate_builtin_ty name = Hashtbl.find builtin_table name ()
@@ -550,6 +517,72 @@ let all_type_mods : (string, string) Hashtbl.t = Hashtbl.create 8
 let register_variant_mod ocaml_mod c sch nfields =
   Hashtbl.replace all_variants c { vc_ocaml = ocaml_mod ^ "." ^ String.capitalize_ascii (munge c); vc_scheme = sch; vc_nfields = nfields }
 
+(* Locals carry unique binder ids. Global references and constructor
+   lookups use munged names, so distinct source names must stay distinct. *)
+let check_global_names tops =
+  let values = Hashtbl.create 32 and types = Hashtbl.create 8 in
+  let add names loc name =
+    let emitted = munge name in
+    match Hashtbl.find_opt names emitted with
+    | Some prev when prev <> name ->
+      type_error loc (Printf.sprintf "%s and %s both compile to %s" prev name emitted)
+    | _ -> Hashtbl.replace names emitted name
+  in
+  List.iter (function
+    | TDef d -> add values d.tloc d.tname
+    | TFfi (loc, name, _, _, _, _) -> add values loc name
+    | TExtern (loc, name) -> add types loc name
+    | TVariant (loc, name, _, ctors, _) ->
+      add types loc name;
+      List.iter (fun (ctor, _) -> add values loc ctor) ctors
+    | TEffect _ -> ()) tops
+
+(* Instantiate constructor fields with the actual variant parameters,
+   including parameters nested in a collection or tuple. *)
+let variant_fields loc ty vc =
+  match instantiate vc.vc_scheme with
+  | TFun (fields, result) -> unify loc result ty; fields
+  | _ -> []
+
+(* Validate the entire value, including fields hidden behind a nominal
+   type. Recursive types need a recursive codec, which dyn lacks. *)
+let check_dynamic ~boxing loc ty =
+  let reject t =
+    type_error loc ("cannot convert " ^ string_of_ty t ^ " across the any boundary")
+  in
+  let rec visit seen t =
+    match dimp t with
+    | TVar _ -> seal t
+    | TFun _ | TAtom _ -> reject t
+    | TCon (name, _) ->
+      if not boxing || List.mem name seen then reject t;
+      (match Hashtbl.find_opt all_vtypes name with
+       | None -> reject t
+       | Some ctors ->
+         List.iter (fun c ->
+             let fields = variant_fields loc t (Hashtbl.find all_variants c) in
+             List.iter (visit (name :: seen)) fields) ctors)
+    | TList t | TSeq t | TOption t | TVec t | TSet t -> visit seen t
+    | TMap (k, v) -> visit seen k; visit seen v
+    | TTuple ts -> List.iter (visit seen) ts
+    | _ -> ()
+  in
+  visit [] ty
+
+(* Representation changes can also be implicit at a call boundary. *)
+let rec check_conversion loc expected actual =
+  let check = check_conversion loc in
+  match dimp expected, dimp actual with
+  | TAny, t -> check_dynamic ~boxing:true loc t
+  | t, TAny -> check_dynamic ~boxing:false loc t
+  | (TVec p | TList p | TSet p | TSeq p), (TVec a | TList a | TSet a | TSeq a)
+  | TOption p, TOption a -> check p a
+  | TMap (pk, pv), TMap (ak, av) -> check pk ak; check pv av
+  | TTuple ps, TTuple ts when List.length ps = List.length ts -> List.iter2 check ps ts
+  | TFun (ps, r), TFun (ts, t) when List.length ps = List.length ts ->
+    List.iter2 check ts ps; check r t
+  | _ -> ()
+
 let rec infer_program (forms : form list) (mname : string) (path : string) (globals : globals) : modl =
   let m = { mname; ocaml_name = ocaml_mod_of_ns mname; mpath = path; requires = []; tops = []; effects = []; iface_only = false; uses_ctypes = false } in
   let variants = Hashtbl.create 16 and vtypes = Hashtbl.create 8 in
@@ -557,30 +590,87 @@ let rec infer_program (forms : form list) (mname : string) (path : string) (glob
   Hashtbl.iter (Hashtbl.replace vtypes) all_vtypes;
   let ctx = { modl = m; globals; env = []; implicits = []; mimplicits = ref []; externs = Hashtbl.create 7; declared = Hashtbl.create 7; variants; vtypes; multi_arity = Hashtbl.create 7; oaliases = ref []; orefes = ref [] } in
   List.iter (infer_top ctx) forms;
-  check_builtin_values m;
+  check_global_names m.tops;
+  check_representations m;
   if !(ctx.mimplicits) <> [] then
     Hashtbl.replace module_implicits mname (List.rev !(ctx.mimplicits));
   m
 
-(* A builtin used as a first-class value must have a real dispatch closure
-   in emit_builtin_value — otherwise reject statically instead of emitting
-   a body that always fails at runtime. *)
-and check_builtin_values m =
+and check_representations m =
+  let walk = check_expr in
+  List.iter
+    (function TDef d -> walk d.texpr | TEffect e -> walk e | _ -> ())
+    m.tops;
+  List.iter walk m.effects
+
+(* Resolve representation-sensitive operations after surrounding calls
+   have constrained their arguments, before publishing a binding scheme. *)
+and check_expr expr =
+  let check_element expected arg = check_conversion arg.loc expected arg.ety in
   let rec walk e =
     match e.desc with
     | EBuiltin n ->
+      Primitive.check_value e.loc n e.ety;
+      (match Primitive.find n with
+       | Some _ -> seal e.ety
+       | None -> ());
       if not (value_builtin_ok n) then
         type_error e.loc (Printf.sprintf "%s cannot be used as a first-class value" n)
     | ECall (c, args) ->
-      (match c.desc with EBuiltin _ -> () | _ -> walk c);
+      (match c.desc with
+       | EBuiltin ("str" | "println" | "print" | "pr-str" | "join" | "name"
+                  | "int" | "float" | "=" | "not=") ->
+         List.iter (fun x -> seal x.ety) args
+       | EBuiltin ("opt->map" | "opt->vec") ->
+         (match args with
+          | [x] -> (match dimp x.ety with
+                    | TOption t -> check_conversion e.loc e.ety t
+                    | _ -> assert false)
+          | _ -> assert false)
+       | EBuiltin (("assoc" | "conj") as op) ->
+         (match args with
+          | col :: xs ->
+            (* The receiver of a recursive update may have been unknown
+               until the initial call. Check the now-known element slots
+               before subsequent uses can specialize an empty accumulator. *)
+            let slot t x =
+              (match dimp t, dimp x.ety with TVar _, TVar _ -> () | TVar _, _ -> seal t | _ -> ());
+              check_element t x
+            in
+            (match dimp col.ety with
+             | TVar _ | TAny -> seal col.ety; List.iter (slot TAny) xs
+             | TMap (k, v) when op = "assoc" ->
+               List.iteri (fun i x -> slot (if i mod 2 = 0 then k else v) x) xs
+             | TVec t when op = "assoc" -> List.iter (slot t) (List.tl xs)
+             | TVec t | TList t | TSet t | TSeq t -> List.iter (slot t) xs
+             | _ -> ())
+          | [] -> ())
+       | EBuiltin n when Primitive.mem n ->
+         List.iter (fun x -> match dimp x.ety with TVar _ -> seal x.ety | _ -> ()) args
+       | EBuiltin _ -> ()
+       | _ ->
+         walk c;
+         (match dimp c.ety with
+          | TFun (ps, _) when List.length ps = List.length args ->
+            List.iter2 check_element ps args
+          | _ -> ()));
       List.iter walk args
     | EOCamlCall (c, oargs) ->
       walk c;
       List.iter (fun oa -> walk (oarg_expr oa)) oargs
     | EFun fn -> walk fn.body
     | EIf (c, t, x) -> walk c; walk t; walk x
-    | EDo es | EVecLit es | EListLit es | ESetLit es | ETuple es -> List.iter walk es
-    | EMapLit kes -> List.iter (fun (k, v) -> walk k; walk v) kes
+    | EDo es | ETuple es -> List.iter walk es
+    | EVecLit es | EListLit es | ESetLit es ->
+      (match repr e.ety with
+       | TVec t | TList t | TSet t -> List.iter (check_element t) es
+       | _ -> ());
+      List.iter walk es
+    | EMapLit kes ->
+      (match repr e.ety with
+       | TMap (kt, vt) -> List.iter (fun (k, v) -> check_element kt k; check_element vt v) kes
+       | _ -> ());
+      List.iter (fun (k, v) -> walk k; walk v) kes
     | ELet (ps, b) -> List.iter (fun (_, i) -> walk i) ps; walk b
     | EMatchOpt (s, _, t, x) -> walk s; walk t; walk x
     | ETry (b', c, f) ->
@@ -591,13 +681,16 @@ and check_builtin_values m =
       (match f with Some fe -> walk fe | None -> ())
     | EVariant (s, _, _, t, x) -> walk s; walk t; walk x
     | EDynVec (s, _, t, x) | EDynMap (s, _, t, x) -> walk s; walk t; walk x
-    | EBox a | EUnbox (a, _) | EUnboxOpt (a, _) | EOpt (Some a) | EOcamlGet (a, _) -> walk a
+    | EBox a -> check_dynamic ~boxing:true e.loc a.ety; walk a
+    | EUnbox (a, t) | EUnboxOpt (a, t) -> check_dynamic ~boxing:false e.loc t; walk a
+    | EOpt (Some a) | EOcamlGet (a, _) -> walk a
     | _ -> ()
   in
-  List.iter
-    (function TDef d -> walk d.texpr | TEffect e -> walk e | _ -> ())
-    m.tops;
-  List.iter walk m.effects
+  walk expr
+
+and value_scheme ctx e =
+  if is_value e then (check_expr e; generalize_in_ctx ctx e.ety)
+  else mono e.ety
 
 and infer_top ctx f =
   (* macro expansions arrive with hygiene-marked heads (def__hN); unmark the
@@ -889,8 +982,8 @@ and infer_def ctx f =
     let texpr = infer_expr ctx e in
     (match ty_ann with Some t -> unify texpr.loc texpr.ety t | None -> ());
     (match imp with Some (Some t) -> unify texpr.loc texpr.ety t | _ -> ());
-    let keep = ann_vars ty_ann @ (match imp with Some (Some t) -> free_tvars t [] | _ -> []) in
-    let sch = generalize [] (canon_free keep texpr.ety) in
+    check_expr texpr;
+    let sch = if is_value texpr then generalize_in_ctx ctx texpr.ety else mono texpr.ety in
     let top = { tname = name; tloc = l; tsch = sch; texpr; tis_fn = false; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tdoc = doc; tterm = None; tdecr = None } in
     (* `(def f (fn [x & xs] ...))` keeps the fn's variadic flag so callers
        see the same `&` semantics as `defn` *)
@@ -981,8 +1074,8 @@ and infer_defn ctx f =
             | _ -> fe.ety)
          | None -> fe.ety
        in
-       let keep = ann_vars ty_ann @ (match imp with Some (Some t) -> free_tvars t [] | _ -> []) in
-       let sch = generalize [] (canon_free keep sch_ty) in
+       check_expr fe;
+       let sch = generalize_in_ctx ctx sch_ty in
        let variadic = match fe.desc with EFun fn -> fn.variadic <> None | _ -> false in
        let top = { tname = name; tloc = l; tsch = sch; texpr = fe; tis_fn = true; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tdoc = doc; tterm; tdecr } in
        register_global ctx name sch variadic;
@@ -1016,7 +1109,8 @@ and infer_defn ctx f =
            (fun (al, ps, body, an, ph) ->
              let fe = infer_fn ctx al (Some an) ps body in
              unify al ph fe.ety;
-             { tname = an; tloc = al; tsch = generalize [] (canon_free [] fe.ety); texpr = fe; tdoc = doc;
+             check_expr fe;
+             { tname = an; tloc = al; tsch = generalize_in_ctx ctx fe.ety; texpr = fe; tdoc = doc;
                tis_fn = true; tmode = (match mode_hint with Some m -> m | None -> Shared); timplicit = None; tterm = None; tdecr = None })
            infos
        in
@@ -1263,7 +1357,11 @@ and infer_expr ctx f : expr =
      | Keyword k -> mk l TKeyword (EKeyword k)
      | Nil -> mk l TUnit ENil
      | Symbol "None" -> mk l (TOption (fresh_var ())) (EOpt None)
-     | Symbol s -> infer_symbol ctx l s)
+     | Symbol s ->
+       let e = infer_symbol ctx l s in
+       (match e.desc with
+        | EBuiltin n when List.mem_assoc n core_functions -> infer_core ctx l n []
+        | _ -> e))
   | Vector (l, items) ->
     let es = List.map (infer_expr ctx) (Array.to_list items) in
     let elem = fresh_var () in
@@ -1310,10 +1408,8 @@ and infer_expr ctx f : expr =
        (match repr e.ety, repr t with
         | TAny, TAny -> e
         | TAny, c ->
-          e.ety <- t;
           mk l t (EUnbox (e, c))
         | TOption TAny, TOption c ->
-          e.ety <- t;
           mk l t (EUnboxOpt (e, c))
         | _, TAny ->
           (* ^any on a statically-typed value: widen to dyn via deep box;
@@ -1343,9 +1439,9 @@ and infer_symbol ctx l s : expr =
      and builtins but never the caller's locals — that is what makes
      defmacro hygienic. *)
   match lookup ctx.env s with
-  | Some { vkind = KLocal b; _ } ->
+  | Some { vscheme = sch; vkind = KLocal b; _ } ->
     b.bused <- b.bused + 1;
-    mk l b.bty (ELocal b)
+    mk l (instantiate sch) (ELocal b)
   | _ ->
     let orig = Macro.unmark s in
     (match Macro.mark_origin s, String.index_opt orig '/' with
@@ -1598,21 +1694,22 @@ and bind_pattern ?key_source ctx l pat rhs : (binder * expr) list =
    | Some _ -> type_error l "mode hints (:local/:owned/:shared) are topdef-only"
    | None -> ());
   let bind_one b rhs =
-    (match ta with Some t -> unify l rhs.ety t; b.bty <- t | None -> ());
+    (match ta with Some t -> unify l rhs.ety t | None -> ());
     b.bty <- rhs.ety;
     b.blit <- is_lit rhs;
     [(b, rhs)]
   in
   let bind_sym s rhs =
     let b = fresh_binder s in
-    b.bty <- rhs.ety;
-    ctx.env <- (s, { vscheme = mono b.bty; vkind = KLocal b; vvariadic = false }) :: ctx.env;
+    let pair = bind_one b rhs in
+    let sch = value_scheme ctx rhs in
+    ctx.env <- (s, { vscheme = sch; vkind = KLocal b; vvariadic = false }) :: ctx.env;
     (match implicit_ann pat with
      | Some key_ann ->
        let key = match key_ann with Some t -> t | None -> b.bty in
        ctx.implicits <- (key, fun () -> mk rhs.loc key (ELocal b)) :: ctx.implicits
      | None -> ());
-    bind_one b rhs
+    pair
   in
   match inner with
   | Atom (sl, Symbol "&") -> type_error sl "'&' cannot be bound — it marks doc-only keys ({... & [k]})"
@@ -2861,70 +2958,49 @@ and resolve_ocaml_value _ctx l s modpath n : expr =
    params yields a plain TFun). Constructors go out as plain ECall. *)
 and infer_ocaml_call ctx l s ce ps ls rt is_ctor args =
   let open Ocaml_sig in
-  let rec classify pos labs = function
-    | Atom (kl, Keyword k) :: vf :: rest -> classify pos ((k, kl, vf) :: labs) rest
-    | Atom (kl, Keyword _) :: [] -> type_error kl "label keyword needs a value"
-    | f :: rest -> classify (f :: pos) labs rest
-    | [] -> (List.rev pos, List.rev labs)
-  in
-  let pos_fs, lbl_fs = classify [] [] args in
-  if is_ctor && lbl_fs <> [] then
-    type_error l (Printf.sprintf "ocaml.%s: constructor fields are positional only" s);
-  let combined = List.combine ps ls in
-  let ono_params =
-    List.filter_map (fun (t, lb) -> match lb with ONo -> Some t | _ -> None) combined
-  in
-  (* `(m/f)` over a `unit -> ...` signature applies the () argument *)
-  let synth_unit =
-    match pos_fs, ono_params with
-    | [], t :: _ -> (match repr t with TUnit -> true | _ -> false)
-    | _ -> false
-  in
-  let npos = List.length pos_fs + (if synth_unit then 1 else 0) in
-  if List.length pos_fs > List.length ono_params then
-    type_error l
-      (Printf.sprintf "ocaml.%s: too many positional arguments (expects %d)"
-         s (List.length ono_params));
-  let pos_args =
-    List.mapi (fun i f -> (List.nth ono_params i, f)) pos_fs
-    @ (if synth_unit then [ (List.hd ono_params, Atom (l, Nil)) ] else [])
-  in
-  let pos_exprs =
-    List.map
-      (fun (pty, f) ->
-        let e = infer_expr ctx f in
-        unify e.loc pty e.ety;
-        (pty, e))
-      pos_args
-  in
+  let signature = List.combine ps ls in
+  let positional = List.filter_map (function t, ONo -> Some t | _ -> None) signature in
+  let labels = List.filter_map (function
+      | t, OLbl k -> Some (k, (t, false))
+      | t, OOpt k -> Some (k, (t, true))
+      | _, ONo -> None) signature in
   let seen_lbl = Hashtbl.create 5 in
-  let lbl_exprs =
-    List.map
-      (fun (k, kl, vf) ->
-        if Hashtbl.mem seen_lbl k then
-          type_error kl (Printf.sprintf "duplicate label :%s" k);
-        Hashtbl.replace seen_lbl k ();
-        let rec find = function
-          | [] -> None
-          | (t, OLbl n) :: _ when n = k -> Some (t, false)
-          | (t, OOpt n) :: _ when n = k -> Some (t, true)
-          | _ :: tl -> find tl
-        in
-        (match find combined with
-         | None ->
-           let avail =
-             List.filter_map
-               (fun (_, lb) -> match lb with OLbl n | OOpt n -> Some (":" ^ n) | ONo -> None)
-               combined
-           in
-           type_error kl
-             (Printf.sprintf "ocaml.%s: unknown label :%s%s" s k
-                (match avail with [] -> "" | _ -> " — have " ^ String.concat ", " avail))
-         | Some (pty, is_opt) ->
-           let e = infer_expr ctx vf in
-           unify e.loc pty e.ety;
-           if is_opt then Ast.OOpt (k, pty, e) else Ast.OLbl (k, pty, e)))
-      lbl_fs
+  let argument t form =
+    let e = infer_expr ctx form in
+    unify e.loc t e.ety;
+    e
+  in
+  (* Keep positional and labelled operands interleaved for normalization.
+     OCaml resolves labels by name, so no signature-order sort is needed. *)
+  let rec collect acc remaining = function
+    | [Atom (kl, Keyword _)] -> type_error kl "label keyword needs a value"
+    | Atom (kl, Keyword k) :: form :: rest ->
+      if is_ctor then
+        type_error l (Printf.sprintf "ocaml.%s: constructor fields are positional only" s);
+      if Hashtbl.mem seen_lbl k then type_error kl ("duplicate label :" ^ k);
+      Hashtbl.add seen_lbl k ();
+      (match List.assoc_opt k labels with
+       | None ->
+         let available = List.map (fun (name, _) -> ":" ^ name) labels in
+         type_error kl (Printf.sprintf "ocaml.%s: unknown label :%s%s" s k
+           (if available = [] then "" else " — have " ^ String.concat ", " available))
+       | Some (t, optional) ->
+         let e = argument t form in
+         let a = if optional then Ast.OOpt (k, t, e) else Ast.OLbl (k, t, e) in
+         collect (a :: acc) remaining rest)
+    | form :: rest ->
+      (match remaining with
+       | [] -> type_error l (Printf.sprintf "ocaml.%s: too many positional arguments (expects %d)"
+                                s (List.length positional))
+       | t :: more -> collect (Ast.OPos (t, argument t form) :: acc) more rest)
+    | [] -> List.rev acc, remaining
+  in
+  let oargs, remaining = collect [] positional args in
+  let oargs, remaining =
+    match remaining with
+    | t :: rest when not (List.exists (function Ast.OPos _ -> true | _ -> false) oargs) && repr t = TUnit ->
+      oargs @ [Ast.OPos (t, mk l TUnit ENil)], rest
+    | _ -> oargs, remaining
   in
   (* every required ~lbl must be supplied — a partial over an unsupplied
      labelled param is not expressible *)
@@ -2934,7 +3010,7 @@ and infer_ocaml_call ctx l s ce ps ls rt is_ctor args =
         match lb with
         | OLbl n -> if Hashtbl.mem seen_lbl n then None else Some (":" ^ n)
         | _ -> None)
-      combined
+      signature
   in
   (match missing with
    | [] -> ()
@@ -2944,30 +3020,14 @@ and infer_ocaml_call ctx l s ce ps ls rt is_ctor args =
           s (String.concat ", " missing)));
   (match is_ctor with
    | true ->
-     if npos <> List.length ps then
+     if remaining <> [] then
        type_error l
          (Printf.sprintf "ocaml.%s: constructor takes %d field(s), got %d"
-            s (List.length ps) npos);
-     mk l rt (ECall (ce, List.map snd pos_exprs))
+            s (List.length ps) (List.length oargs));
+     mk l rt (ECall (ce, List.map oarg_expr oargs))
    | false ->
-     let remaining =
-       List.filteri (fun i _ -> i >= npos) ono_params
-     in
      let result_ty = match remaining with [] -> rt | _ -> TFun (remaining, rt) in
-     (* record label pseudo-fn: applied once -> `r.lbl` *)
-     (match ce.desc with
-      | EGlobal (u, on, _)
-        when Hashtbl.mem ocaml_gets (u ^ "." ^ on) ->
-        (match pos_exprs, lbl_fs with
-         | [ (_, e) ], [] -> mk l rt (EOcamlGet (e, on))
-         | _ ->
-           type_error l
-             (Printf.sprintf
-                "ocaml.%s: a record label takes exactly the record value"
-                s))
-      | _ ->
-     let oargs = List.map (fun (pty, e) -> Ast.OPos (pty, e)) pos_exprs @ lbl_exprs in
-     mk l result_ty (EOCamlCall (ce, oargs))))
+     mk l result_ty (EOCamlCall (ce, oargs)))
 
 and infer_app_no_macro ctx l s args =
   (* multi-arity dispatch: (f x y) where `f` was defined with arity 2
@@ -3007,6 +3067,15 @@ and infer_app_no_macro ctx l s args =
                 "ocaml.%s.%s: a record label takes exactly the record value" m n)
          | None, _ -> infer_lg_call ctx l s ce args))
    | _ -> infer_lg_call ctx l s ce args)
+
+and infer_core ctx l name hints =
+  let params, body = List.assoc name core_functions in
+  (* Library bindings must be insulated from caller locals, macros, aliases
+     and globals, including user definitions of names like get and inc. *)
+  let core = { ctx with env = []; globals = Hashtbl.create 1; implicits = [];
+                        modl = { ctx.modl with mname = "lg.core"; requires = [] };
+                        orefes = ref []; oaliases = ref []; multi_arity = Hashtbl.create 1 } in
+  infer_fn ~hints core l None params body
 
 and infer_lg_call ctx l s ce args =
   (* higher-order call convention: when the callee is an `(fn ...)`
@@ -3057,6 +3126,21 @@ and infer_lg_call ctx l s ce args =
     | _ -> List.map (infer_expr ctx) args
   in
   (match ce.desc with
+   | EBuiltin name when List.mem_assoc name core_functions
+                        && (name <> "partial" || List.length arg_es = 2) ->
+     let params, _ = List.assoc name core_functions in
+     if List.length arg_es <> Array.length params then
+       type_error l (Printf.sprintf "%s expects %d arguments" name (Array.length params));
+     (match name, List.rev arg_es with
+      | ("frequencies" | "group-by"), xs :: _ ->
+        (match repr xs.ety with TMap _ -> type_error l (name ^ " on map") | _ -> ())
+      | _ -> ());
+     let fn = infer_core ctx l name (List.map (fun e -> Some e.ety) arg_es) in
+     let result = match fn.ety with TFun (_, r) -> r | _ -> assert false in
+     mk l result (ECall (fn, arg_es))
+   | EBuiltin name when Primitive.mem name ->
+     let signatures = Primitive.signatures name in
+     mk l (Primitive.check l name signatures arg_es) (ECall (ce, arg_es))
    | EBuiltin name when is_numeric_op name -> infer_numeric l name arg_es
    | EBuiltin name when is_cmp_op name -> infer_cmp l name arg_es
    | EBuiltin name when is_special_builtin name -> infer_special ctx l name ce arg_es
@@ -3156,8 +3240,14 @@ and infer_cmp l name arg_es =
         (a1 :: rest)
     in
     let locals = List.map (fun (b, e) -> mk l e.ety (ELocal b)) temps in
-    let cmps = List.map2 (fun x y -> infer_cmp l name [ x; y ]) locals (List.tl locals) in
-    let chain = List.fold_right (fun c acc -> mk l TBool (EIf (c, acc, mk l TBool (EBool false)))) (List.tl cmps) (List.hd cmps) in
+    let rec compare_pairs = function
+      | x :: (y :: _ as rest) ->
+        let cmp = infer_cmp l name [x; y] in
+        if List.tl rest = [] then cmp
+        else mk l TBool (EIf (cmp, compare_pairs rest, mk l TBool (EBool false)))
+      | _ -> assert false
+    in
+    let chain = compare_pairs locals in
     mk l TBool (ELet (temps, chain))
   | _ -> type_error l (name ^ " expects at least 2 arguments")
 
@@ -3326,6 +3416,12 @@ and infer_special ctx l name ce arg_es =
   | "get", [ c; k ] | "get", [ c; k; _ ] ->
     let ret =
       (match repr c with
+       | TAny ->
+         (* As for an open receiver, named keys select the map operation.
+            An integer cannot distinguish a map from an indexed collection. *)
+         (match repr k with
+          | TKeyword | TSymbol | TString -> TAny
+          | _ -> type_error l "get: unsupported collection type any (annotate the collection for indexed lookup)")
        | TVar _ ->
          (* unknown coll: route by key type — int keys index seqs,
             anything else treats the coll as a map *)
@@ -3354,7 +3450,7 @@ and infer_special ctx l name ce arg_es =
      | _ ->
        unify l i TInt;
        let ret =
-         with_coll c (fun a -> a) (fun a -> a) (fun a -> a) (fun _ _ -> type_error l "nth not supported on map") (fun _ -> TChar)
+         if repr c = TAny then TAny else with_coll c (fun a -> a) (fun a -> a) (fun a -> a) (fun _ _ -> type_error l "nth not supported on map") (fun _ -> TChar)
        in
        (* a `nil` default is a sentinel — it must not participate in unify *)
        let ret =
@@ -3525,12 +3621,6 @@ and infer_special ctx l name ce arg_es =
   | "range", _ ->
     List.iter (fun t -> unify l t TInt) ty_args;
     mk l (TSeq TInt) (ECall (ce, arg_es))
-  | ("int?" | "float?" | "bool?" | "char?" | "string?" | "keyword?" | "symbol?"
-    | "unit?" | "list?" | "vec?" | "set?" | "coll?" | "seq?" | "number?" | "fn?"), [ _ ] ->
-    mk l TBool (ECall (ce, arg_es))
-  | ("zero?" | "pos?" | "neg?" | "even?" | "odd?"), [ x ] ->
-    unify l x TInt;
-    mk l TBool (ECall (ce, arg_es))
   | "concat", _ ->
     (* lazy concat of seqables *)
     let a = fresh_var () in
@@ -3589,21 +3679,6 @@ and infer_special ctx l name ce arg_es =
      | _ -> type_error l "assoc-in: path must be a list/vector of keywords");
     unify l v2 TAny;
     mk l (TMap (TKeyword, TAny)) (ECall (ce, arg_es))
-  | "comp", [ f; g ] ->
-    let x = fresh_var () and a = fresh_var () and b = fresh_var () in
-    unify l g (TFun ([ x ], a));
-    unify l f (TFun ([ a ], b));
-    mk l (TFun ([ x ], b)) (ECall (ce, arg_es))
-  | "juxt", [ f; g ] ->
-    (* vec result: homo when the return types unify, vec<any> otherwise *)
-    let a = fresh_var () and b = fresh_var () and c = fresh_var () in
-    unify l f (TFun ([ a ], b));
-    unify l g (TFun ([ a ], c));
-    let el =
-      try unify l b c; b
-      with Type_error _ | Err.E _ -> TAny
-    in
-    mk l (TFun ([ a ], TVec el)) (ECall (ce, arg_es))
   | "partial", f :: fixed ->
     let x = fresh_var () and r = fresh_var () in
     unify l f (TFun (fixed @ [ x ], r));
@@ -3620,10 +3695,6 @@ and infer_special ctx l name ce arg_es =
      | TVar _ -> unify l br (TSeq b)
      | _ -> type_error l "mapcat: fn must return a collection");
     mk l (TSeq b) (ECall (ce, arg_es))
-  | "interpose", [ sep; c ] ->
-    let a = fresh_var () in
-    let _ = with_coll c (fun x -> unify l a x; unify l sep a) (fun x -> unify l a x; unify l sep a) (fun x -> unify l a x; unify l sep a) (fun k v -> unify l a (TTuple [ k; v ]); unify l sep a) (fun _ -> unify l a TChar; unify l sep a) in
-    mk l (TSeq a) (ECall (ce, arg_es))
   | "reverse", [ c ] ->
     let a = fresh_var () in
     let _ = with_coll c (fun x -> unify l a x) (fun x -> unify l a x) (fun x -> unify l a x) (fun k v -> unify l a (TTuple [ k; v ])) (fun _ -> unify l a TChar) in
@@ -3676,24 +3747,10 @@ and infer_special ctx l name ce arg_es =
     unify l f (TFun ([ a ], k));
     let _ = with_coll c (fun x -> unify l a x) (fun x -> unify l a x) (fun x -> unify l a x) (fun _ _ -> type_error l "sort-by on map") (fun _ -> unify l a TChar) in
     mk l (TSeq a) (ECall (ce, arg_es))
-  | "group-by", [ f; c ] ->
-    let a = fresh_var () and k = fresh_var () in
-    unify l f (TFun ([ a ], k));
-    let _ = with_coll c (fun x -> unify l a x) (fun x -> unify l a x) (fun x -> unify l a x) (fun _ _ -> type_error l "group-by on map") (fun _ -> unify l a TChar) in
-    mk l (TMap (k, TList a)) (ECall (ce, arg_es))
-  | "frequencies", [ c ] ->
-    let ret = with_coll c (fun a -> TMap (a, TInt)) (fun a -> TMap (a, TInt)) (fun a -> TMap (a, TInt)) (fun _ _ -> type_error l "frequencies on map") (fun _ -> TMap (TChar, TInt)) in
-    mk l ret (ECall (ce, arg_es))
   | "read-line", [] -> mk l (TOption TString) (ECall (ce, arg_es))
   | "argv", [] -> mk l (TList TString) (ECall (ce, arg_es))
   | "now-ms", [] -> mk l TInt (ECall (ce, arg_es))
-  | "subs", [ _; _ ] | "subs", [ _; _; _ ] -> mk l TString (ECall (ce, arg_es))
-  | "join", [ _ ] | "join", [ _; _ ] -> mk l TString (ECall (ce, arg_es))
   | ("str" | "println" | "print" | "pr-str"), _ ->
-    (* args are left un-unified: a binder that nothing else pins keeps its
-       real type, and one that stays free becomes a scheme var — emit's
-       repr maps it to `any`, so the printed signature stays honest and
-       call sites still box via the stored-signature conv. *)
     let ret = if name = "str" || name = "pr-str" then TString else TUnit in
     mk l ret (ECall (ce, arg_es))
   | "swap!", [ a; f ] ->

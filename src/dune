@@ -9,9 +9,9 @@
 
 (rule
  (target embedded_runtime.ml)
- (deps embed_gen.ml ../runtime/lg_rt.ml)
+ (deps embed_gen.ml ../runtime/lg_rt.ml ../lib/core.lg)
  (action
-  (run ocaml embed_gen.ml %{target} ../runtime/lg_rt.ml)))
+  (run ocaml embed_gen.ml %{target} ../runtime/lg_rt.ml ../lib/core.lg)))
 
 ; compiler-libs ABI differs between upstream OCaml and OxCaml: copy the
 ; matching shim impl to osig_shim.ml. OxCaml reports a "+ox" version

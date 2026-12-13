@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Evaluate strict operands once in source order. Preserve short-circuit
+  evaluation, delayed bodies, tail calls and builder fusion.
+- Preserve native polymorphism across modules and generalize local values
+  with the value restriction. Generic identity preserves callbacks and
+  variants and leaves lazy sequences unforced.
+- Compare inferred interfaces with the verified Algorithm W model on a
+  deterministic corpus. Add native allocation and GC benchmarks with
+  handwritten OCaml baselines.
+- Reject colliding global OCaml names with a source diagnostic. Reusing
+  an output directory or replacing a binary now selects the correct
+  executable for each build.
+- Share string and predicate contracts between direct calls and function
+  values. Check substring indices and join arguments before emission.
+- Implement composition, juxtaposition, single-prefix partial application,
+  interposition, grouping and frequency counts in `lib/core.lg`. Grouping
+  preserves input order without repeated appends to growing lists.
+- Read quoted type variables in generated interfaces. Convert typed
+  collection elements on dynamic projection and check unsupported
+  conversions of callbacks and mutable cells.
 - Checked map destructuring: `:keys!`/`:strs!`/`:syms!` treat a missing
   key as an error — compile-time E101 with did-you-mean when the
   source map has a known keyset, or a catchable `missing key :k`
@@ -37,8 +56,6 @@
   direction restored; `{:kw sub-pattern}` entries no longer
   swallowed as directives; `:or` default types unify with map value
   types.
-
-## Unreleased
 
 - **Constructor-pattern catch**: `(catch (Ctor a…) h…)` emits a
   real OCaml `with` pattern alongside `(catch e h…)` —

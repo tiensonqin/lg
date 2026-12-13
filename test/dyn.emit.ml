@@ -347,38 +347,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----
@@ -440,42 +408,42 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 
 end
 module Dyn = struct
-let m = 
+let m =
 # 2 "test/dyn.lg"
 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "name"), (Lg_rt.DStr "lg")); ((Clj_core.Keyword.keyword "ver"), (Lg_rt.DInt 2)); ((Clj_core.Keyword.keyword "ok"), (Lg_rt.DBool true))])
 
 # 3 "test/dyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get m (Clj_core.Keyword.keyword "name"))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get m (Clj_core.Keyword.keyword "ver"))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn (Clj_core.Map.get_or (Lg_rt.DStr "dflt") m (Clj_core.Keyword.keyword "missing")))))))))
+let () = (ignore ((let anf__14 = (let anf__11 = (Clj_core.Map.get m (Clj_core.Keyword.keyword "name")) in (let anf__12 = (Clj_core.Map.get m (Clj_core.Keyword.keyword "ver")) in (let anf__13 = (Clj_core.Map.get_or (Lg_rt.DStr "dflt") m (Clj_core.Keyword.keyword "missing")) in ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__11) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) anf__12) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn anf__13))))) in (print_endline ((Lg_rt.str_string anf__14))))))
 
 # 4 "test/dyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get m (Clj_core.Keyword.keyword "missing")))))))))
-let vi = 
+let () = (ignore ((let anf__16 = (let anf__15 = (Clj_core.Map.get m (Clj_core.Keyword.keyword "missing")) in ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__15))) in (print_endline ((Lg_rt.str_string anf__16))))))
+let vi =
 # 5 "test/dyn.lg"
 (match (Clj_core.Map.get m (Clj_core.Keyword.keyword "ver")) with Some v__1 -> v__1 | None -> (Lg_rt.DInt 0))
-let v = 
+let v =
 # 6 "test/dyn.lg"
 (Clj_core.Vec.of_list [(Lg_rt.DInt 1); (Lg_rt.DStr "two"); (Lg_rt.DKw (Clj_core.Keyword.keyword "k")); (Lg_rt.DFloat 3.5)])
 
 # 7 "test/dyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_int (Clj_core.Vec.count v)) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn (Clj_core.Vec.nth v 0)) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn (Clj_core.Vec.nth v 1))))))))
+let () = (ignore ((let anf__20 = (let anf__17 = (Clj_core.Vec.count v) in (let anf__18 = (Clj_core.Vec.nth v 0) in (let anf__19 = (Clj_core.Vec.nth v 1) in ((Lg_rt.str_int anf__17) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn anf__18) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn anf__19))))) in (print_endline ((Lg_rt.str_string anf__20))))))
 let i = (
 # 9 "test/dyn.lg"
 (Lg_rt.as_int vi) : int)
 
 # 10 "test/dyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_int (i + 1))))))))
+let () = (ignore ((let anf__22 = (let anf__21 = (i + 1) in ((Lg_rt.str_int anf__21))) in (print_endline ((Lg_rt.str_string anf__22))))))
 
 # 12 "test/dyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_string (match vi with Lg_rt.DVec mv__2 -> (if ((Clj_core.Vec.count mv__2) = 1) then (let dv__3 = mv__2 in (let x__4 = (Clj_core.Vec.nth dv__3 0) in ((Lg_rt.str_string "v") ^ (Lg_rt.str_dyn x__4)))) else (match vi with Lg_rt.DMap mm__5 -> (let dm__6 = mm__5 in (let n__7 = (Clj_core.Map.get dm__6 (Lg_rt.DKw (Clj_core.Keyword.keyword "name"))) in ((Lg_rt.str_string "m") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) n__7)))) | _ -> (let x__8 = vi in ((Lg_rt.str_string "o") ^ (Lg_rt.str_dyn x__8))))) | _ -> (match vi with Lg_rt.DMap mm__5 -> (let dm__6 = mm__5 in (let n__7 = (Clj_core.Map.get dm__6 (Lg_rt.DKw (Clj_core.Keyword.keyword "name"))) in ((Lg_rt.str_string "m") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) n__7)))) | _ -> (let x__8 = vi in ((Lg_rt.str_string "o") ^ (Lg_rt.str_dyn x__8))))))))))))
+let () = (ignore ((let anf__25 = (let anf__24 = (match vi with Lg_rt.DVec mv__2 -> (if (let (* @local *) anf__23 = (Clj_core.Vec.count mv__2) in (anf__23 = 1)) then (let dv__3 = mv__2 in (let x__4 = (Clj_core.Vec.nth dv__3 0) in ((Lg_rt.str_string "v") ^ (Lg_rt.str_dyn x__4)))) else (match vi with Lg_rt.DMap mm__5 -> (let dm__6 = mm__5 in (let n__7 = (Clj_core.Map.get dm__6 (Lg_rt.DKw (Clj_core.Keyword.keyword "name"))) in ((Lg_rt.str_string "m") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) n__7)))) | _ -> (let x__8 = vi in ((Lg_rt.str_string "o") ^ (Lg_rt.str_dyn x__8))))) | _ -> (match vi with Lg_rt.DMap mm__5 -> (let dm__6 = mm__5 in (let n__7 = (Clj_core.Map.get dm__6 (Lg_rt.DKw (Clj_core.Keyword.keyword "name"))) in ((Lg_rt.str_string "m") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) n__7)))) | _ -> (let x__8 = vi in ((Lg_rt.str_string "o") ^ (Lg_rt.str_dyn x__8))))) in ((Lg_rt.str_string anf__24))) in (print_endline ((Lg_rt.str_string anf__25))))))
 
 # 13 "test/dyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_bool (Lg_rt.dyn_eq (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_bool (Lg_rt.dyn_eq (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [1; 2]))) (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [1; 2]))))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_bool ("s" = "s"))))))))
+let () = (ignore ((let anf__29 = (let anf__26 = (Lg_rt.dyn_eq (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)])))))) in (let anf__27 = (Lg_rt.dyn_eq (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [1; 2]))) (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [1; 2])))) in (let anf__28 = ("s" = "s") in ((Lg_rt.str_bool anf__26) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_bool anf__27) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_bool anf__28))))) in (print_endline ((Lg_rt.str_string anf__29))))))
 
 # 15 "test/dyn.lg"
-let () = (ignore ((let x__9 = (Lg_rt.DInt 5) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "truthy ") ^ (Lg_rt.str_dyn (if (Lg_rt.dyn_truthy x__9) then (if (let __ = 2 in true) then (Lg_rt.DStr "a") else (Lg_rt.DBool false)) else (Lg_rt.DBool false))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn (if false then (Lg_rt.DBool true) else x__9)) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string (if (Lg_rt.dyn_truthy x__9) then "y" else "n")) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_int) (if (Lg_rt.dyn_truthy x__9) then (Some (1)) else None)))))))))
+let () = (ignore ((let x__9 = (Lg_rt.DInt 5) in (let anf__34 = (let anf__30 = (if (Lg_rt.dyn_truthy x__9) then (if (let __ = 2 in true) then (Lg_rt.DStr "a") else (Lg_rt.DBool false)) else (Lg_rt.DBool false)) in (let anf__31 = (if false then (Lg_rt.DBool true) else x__9) in (let anf__32 = (if (Lg_rt.dyn_truthy x__9) then "y" else "n") in (let anf__33 = (if (Lg_rt.dyn_truthy x__9) then (Some (1)) else None) in ((Lg_rt.str_string "truthy ") ^ (Lg_rt.str_dyn anf__30) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn anf__31) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string anf__32) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_int) anf__33)))))) in (print_endline ((Lg_rt.str_string anf__34)))))))
 
 # 16 "test/dyn.lg"
-let () = (ignore ((let y__10 = (Lg_rt.DBool false) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_string "falsy ") ^ (Lg_rt.str_dyn (if (Lg_rt.dyn_truthy y__10) then (Lg_rt.DInt 2) else (Lg_rt.DBool false))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn (if (Lg_rt.dyn_truthy y__10) then (Lg_rt.DBool true) else (Lg_rt.DInt 7))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string (if (Lg_rt.dyn_truthy y__10) then "y" else "n")))))))))
+let () = (ignore ((let y__10 = (Lg_rt.DBool false) in (let anf__38 = (let anf__35 = (if (Lg_rt.dyn_truthy y__10) then (Lg_rt.DInt 2) else (Lg_rt.DBool false)) in (let anf__36 = (if (Lg_rt.dyn_truthy y__10) then (Lg_rt.DBool true) else (Lg_rt.DInt 7)) in (let anf__37 = (if (Lg_rt.dyn_truthy y__10) then "y" else "n") in ((Lg_rt.str_string "falsy ") ^ (Lg_rt.str_dyn anf__35) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_dyn anf__36) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_string anf__37))))) in (print_endline ((Lg_rt.str_string anf__38)))))))
 
 # 17 "test/dyn.lg"
 let () = (ignore ((Stdlib.exit 0)))

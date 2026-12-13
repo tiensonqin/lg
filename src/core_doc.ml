@@ -111,7 +111,7 @@ let builtins : (string * string option * string) list =
     "butlast", None, "All elements but the last, as a lazy seq.";
     "char?", None, "True when the argument is a char.";
     "coll?", None, "True for vec/list/seq/map/set.";
-    "comp", Some "(comp f g …)", "Right-to-left function composition: (comp f g) x = f (g x).";
+    "comp", Some "(comp f g)", "Right-to-left function composition: (comp f g) x = f (g x).";
     "concat", Some "(concat coll…)", "Lazy seq concatenating the elements of each argument.";
     "conj", Some "(conj coll x…)", "Add elements: front for lists, back for vectors, by key for sets/maps.";
     "cons", None, "Prepend X to a seqable; returns a lazy seq.";
@@ -167,7 +167,7 @@ let builtins : (string * string option * string) list =
     "into", Some "(into to from)", "Conj all elements of FROM into TO's collection type.";
     "iterate", Some "(iterate f x)", "Lazy seq x, (f x), (f (f x)), …";
 
-    "juxt", Some "(juxt f g …)", "A function returning a vector of each F's result on its args.";
+    "juxt", Some "(juxt f g)", "Return a function that applies f and g to one argument and collects both results in a vector.";
     "keep", Some "(keep f coll)", "Alias of filter-map.";
     "keys", None, "List of a map's keys.";
     "keyword", None, "Keyword from a string (\":k\" or \"k\").";

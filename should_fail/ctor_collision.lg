@@ -1,0 +1,1 @@
+(defvariant toggle (is-on) (is_on))

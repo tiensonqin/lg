@@ -6,7 +6,11 @@ exercising it over the interesting argument-type combinations and verify
 A green `lg check` must imply a green `lg build` — every FAIL here is an
 infer/emit hole. Run: python3 test/emit_matrix.py
 """
-import subprocess, sys, tempfile, os
+import os
+import re
+import subprocess
+import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LG = os.path.join(ROOT, "_build/default/bin/lg.exe")
@@ -153,6 +157,9 @@ CALLS = [
     ("neg?", "{i}", "{a}"),
     ("even?", "{i}", "{a}"),
     ("odd?", "{i}", "{a}"),
+    ("lg.str/subs", "{s} 1", "{s} 0 1", "{a} 1", "{s} {a} 1", "{i} 0", "{s} 0 {s}"),
+    ("lg.str/join", "{v}", "{s} {v}", "{i} {v}", "{i}"),
+    ("mapv", "int? {v}", "number? {v}", "map? [{m}]", "lg.str/trim [{s}]", "lg.str/join [{v}]"),
     # special forms as values / tricky positions
     ("if", "{b} 1 2", "{a} 1 2", "{o} 1 2"),
     ("and", "{b} {b}", "{a} {b}", "{b} {a}", "{a} {a}"),
@@ -163,18 +170,20 @@ CALLS = [
     ("case", "{i} 1 \"one\" 2 \"two\" \"other\"", "{k} :a 1 :b 2 0"),
 ]
 
-def run_case(name, call):
-    import re
+def run_case(directory, name, call):
     args = re.sub(r"\{(\w+)\}", r"\1", call)
-    body = PRELUDE + "(println (str ({} {})))\n(exit 0)\n".format(name, args)
-    with tempfile.NamedTemporaryFile("w", suffix=".lg", delete=False) as fh:
+    # Keep the value even when its printer is constant (e.g. a closure).
+    body = PRELUDE + "(let [probe ({} {})] (println (str probe)))\n(exit 0)\n".format(name, args)
+    path = os.path.join(directory, "probe.lg")
+    with open(path, "w") as fh:
         fh.write(body)
-        path = fh.name
     out = path + ".bin"
     r = subprocess.run([LG, "check", path, "-I", os.path.join(ROOT, "lib")],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        # check-rejected: fine — infer rightly rejects; not an emit hole
+        if not re.search(r"error\[E[0-9]+\]", r.stderr):
+            return "FAIL", "unexpected check failure: " + r.stderr[:120]
+        # Expected language diagnostics are distinct from compiler crashes.
         return "reject", r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
     r = subprocess.run([LG, "build", path, "-I", os.path.join(ROOT, "lib"), "-o", out],
                        capture_output=True, text=True)
@@ -184,12 +193,12 @@ def run_case(name, call):
         return "FAIL", (lines[0] if lines else err.splitlines()[-1] if err else "?")
     return "ok", ""
 
-def main():
+def main(directory):
     fails, checks, oks, rejects = [], 0, 0, 0
     for name, *calls in CALLS:
         for call in calls:
             checks += 1
-            status, detail = run_case(name, call)
+            status, detail = run_case(directory, name, call)
             tag = "({} {})".format(name, call)
             if status == "FAIL":
                 fails.append((tag, detail))
@@ -203,4 +212,8 @@ def main():
     sys.exit(1 if fails else 0)
 
 if __name__ == "__main__":
-    main()
+    with tempfile.TemporaryDirectory(prefix="lg-matrix-") as directory:
+        # Each probe links a distinct executable. Keep the content cache
+        # inside the same temporary tree so the run leaves no binaries.
+        os.environ["HOME"] = directory
+        main(directory)

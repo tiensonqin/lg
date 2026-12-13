@@ -347,38 +347,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----
@@ -440,33 +408,33 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 
 end
 module Dynmatch = struct
-let go = 
+let go =
 # 11 "test/dynmatch.lg"
-(let rec go__2 = (fun n__1 -> 
+(let rec go__2 = (fun n__1 ->
 # 12 "test/dynmatch.lg"
 (let (* @local *) scrut__3 = (n__1 <= 0) in (if (
 # 12 "test/dynmatch.lg"
 scrut__3 = 
 # 13 "test/dynmatch.lg"
-true) then 
+true) then
 # 13 "test/dynmatch.lg"
-() else 
+() else
 # 12 "test/dynmatch.lg"
 (if (
 # 12 "test/dynmatch.lg"
 scrut__3 = 
 # 14 "test/dynmatch.lg"
-false) then 
+false) then
 # 14 "test/dynmatch.lg"
 (if (
 # 14 "test/dynmatch.lg"
 n__1 = 
 # 15 "test/dynmatch.lg"
-1) then 
+1) then
 # 15 "test/dynmatch.lg"
-(print_endline ((Lg_rt.str_string "one"))) else 
+(print_endline ((Lg_rt.str_string "one"))) else
 # 16 "test/dynmatch.lg"
-(go__2 (n__1 - 1))) else 
+(let anf__6 = (n__1 - 1) in (go__2 anf__6))) else
 # 12 "test/dynmatch.lg"
 (Lg_rt.no_match ()))))) in go__2)
 
@@ -475,21 +443,21 @@ let () = (ignore ((go 3)))
 
 # 19 "test/dynmatch.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_string "done")))))
-let go2 = 
+let go2 =
 # 22 "test/dynmatch.lg"
-(let rec go2__5 = (fun n__4 -> 
+(let rec go2__5 = (fun n__4 ->
 # 23 "test/dynmatch.lg"
 (if (
 # 23 "test/dynmatch.lg"
 n__4 = 
 # 24 "test/dynmatch.lg"
-0) then 
+0) then
 # 24 "test/dynmatch.lg"
-"zero" else 
+"zero" else
 # 25 "test/dynmatch.lg"
-(go2__5 (n__4 - 1)))) in go2__5)
+(let anf__7 = (n__4 - 1) in (go2__5 anf__7)))) in go2__5)
 
 # 26 "test/dynmatch.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (go2 2))))))
+let () = (ignore ((let anf__8 = (go2 2) in (print_endline ((Lg_rt.str_string anf__8))))))
 end
 

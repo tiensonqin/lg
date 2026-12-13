@@ -1,0 +1,4 @@
+;; A variable free in the local environment must remain monomorphic.
+(defn bad [x]
+  (let [f (fn [unused] x)]
+    (do (inc (f 1)) (lg.str/trim (f "a")))))

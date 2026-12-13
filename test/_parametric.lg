@@ -1,0 +1,3 @@
+(ns _parametric)
+(defn id [x] x)
+(defn through [f x] (id (f (id x))))

@@ -1,5 +1,5 @@
 (* Generates embedded_runtime.ml from runtime sources. Invoked by dune:
-   ocaml embed_gen.ml <target> <lg_rt.ml> *)
+   ocaml embed_gen.ml <target> <lg_rt.ml> <core.lg> *)
 
 let args =
   let a = Sys.argv in
@@ -20,4 +20,5 @@ let () =
   let rt = read_all args.(1) in
   let oc = open_out target in
   Printf.fprintf oc "let lg_rt_src = %S\n" rt;
+  Printf.fprintf oc "let core_src = %S\n" (read_all args.(2));
   close_out oc

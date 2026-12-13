@@ -366,7 +366,7 @@ let apply_lgi ~(globals : Infer.globals) ~(m : Ast.modl)
         | LExtern _ | LPrivate _ | LMacro _ -> ())
       entries
 
-let compile_path ~(roots : string list) ?(target = Reader.TNative) (path : string) : Ast.modl list =
+let compile_path ~(roots : string list) ?(target = Reader.TNative) ?(anf = true) (path : string) : Ast.modl list =
   let globals : Infer.globals = Hashtbl.create 16 in
   let visited : (string, unit) Hashtbl.t = Hashtbl.create 16 in
   let order : Ast.modl list ref = ref [] in
@@ -407,6 +407,7 @@ let compile_path ~(roots : string list) ?(target = Reader.TNative) (path : strin
         try Infer.infer_program forms mname file globals
         with Typ.Type_error (l, msg) -> raise (Compile_error (l, msg))
       in
+      if anf then Anf.transform_module m;
       Modes.analyze_module m;
       List.iter (function Ast.TDef d -> Modes.record_escapes m.ocaml_name d | _ -> ()) m.tops;
       (* an .lgi next to the .lg overrides the module's interface:

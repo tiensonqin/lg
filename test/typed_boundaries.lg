@@ -1,0 +1,8 @@
+(let [v ^any [1 2 3] m ^any {:foo 3}]
+  (println (mapv inc ^(vec int) v))
+  (println (get ^(map keyword int) m :foo 0)))
+(let [mixed {1 10 "a" 20}]
+  (println (get mixed "b" 99)))
+(defvariant (parcel a) (packed [items (vec a)]))
+(println ^any (packed [1 2]))
+(let [m ^any {:k 42}] (println (get m :k) (get m :missing 17)))

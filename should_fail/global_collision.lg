@@ -1,0 +1,3 @@
+(def foo-bar 1)
+(def foo_bar 2)
+(println foo-bar foo_bar)

@@ -206,7 +206,7 @@ let () =
           exit 0
         | _ -> ());
        let roots = if !backend = "melange" then !roots else Lgc.Pkg.roots_with_manifest !roots file in
-       let mods = Lgc.Compiler.compile_path ~roots ~target file in
+       let mods = Lgc.Compiler.compile_path ~roots ~target ~anf:(!backend <> "lean") file in
        (match !cmd with
         | Some "check" ->
           Printf.printf "ok (%d module%s)\n" (List.length mods)
@@ -479,7 +479,7 @@ let () =
                  let uh =
                    Digest.to_hex
                      (Digest.string
-                        (src ^ String.concat ""
+                        (fname ^ "\000" ^ src ^ String.concat ""
                            (List.filter_map (Hashtbl.find_opt uhashes) deps)))
                  in
                  Hashtbl.replace uhashes fname uh;
@@ -595,40 +595,33 @@ let () =
                        (List.map (fun (f, _, _) -> Hashtbl.find uhashes f) units)
                      ^ comp ^ pkgs ^ extra ^ ocaml_ver))
              in
-             let link_stamp = Filename.concat objdir (".link." ^ comp ^ ".stamp") in
-             let linked =
-               String.trim (read_file link_stamp) = link_key && Sys.file_exists exe
-             in
+             (* The output itself is authoritative. Another build can have
+                replaced it, even when the previous input key still matches. *)
+             let d = Filename.concat cache_root ("link-" ^ link_key) in
+             let cached_exe = Filename.concat d "exe" in
              let code =
-               if linked then 0
-               else
-                 let d = Filename.concat cache_root ("link-" ^ link_key) in
-                 let cached_exe = Filename.concat d "exe" in
-                 if Sys.file_exists cached_exe then begin
+               if Sys.file_exists cached_exe then begin
+                 if not (Sys.file_exists exe && Digest.file exe = Digest.file cached_exe) then
                    cp_file cached_exe exe;
-                   (try Unix.chmod exe 0o755 with Unix.Unix_error _ -> ());
-                   0
-                 end else begin
-                   let cmdline =
-                     Printf.sprintf "ocamlfind %s -package %s -linkpkg %s %s -o %s"
-                       comp pkgs objs extra (Filename.quote exe)
-                   in
-                   let rc = Sys.command cmdline in
-                   if rc = 0 && not (Sys.file_exists d) then begin
-                     let tmp = d ^ ".tmp." ^ string_of_int (Unix.getpid ()) in
-                     (try Unix.mkdir tmp 0o755 with Unix.Unix_error _ -> ());
-                     cp_file exe (Filename.concat tmp "exe");
-                     (try Unix.rename tmp d
-                      with Unix.Unix_error _ ->
-                        ignore (Sys.command ("rm -rf " ^ Filename.quote tmp)))
-                   end;
-                   rc
-                 end
+                 Unix.chmod exe 0o755;
+                 0
+               end else begin
+                 let cmdline =
+                   Printf.sprintf "ocamlfind %s -package %s -linkpkg %s %s -o %s"
+                     comp pkgs objs extra (Filename.quote exe)
+                 in
+                 let rc = Sys.command cmdline in
+                 if rc = 0 && not (Sys.file_exists d) then begin
+                   let tmp = d ^ ".tmp." ^ string_of_int (Unix.getpid ()) in
+                   (try Unix.mkdir tmp 0o755 with Unix.Unix_error _ -> ());
+                   cp_file exe (Filename.concat tmp "exe");
+                   (try Unix.rename tmp d
+                    with Unix.Unix_error _ ->
+                      ignore (Sys.command ("rm -rf " ^ Filename.quote tmp)))
+                 end;
+                 rc
+               end
              in
-             (if code = 0 then begin
-                let oc = open_out link_stamp in
-                output_string oc (link_key ^ "\n"); close_out oc
-              end);
              if code <> 0 then (Printf.eprintf "lg: ocaml link failed\n%!"; raise (Exit code))
            | _ -> Printf.printf "wrote %s\n" out_ml))
      with

@@ -1,0 +1,2 @@
+(defvariant tree tip (fork [l tree] [r tree]))
+(def invalid ^any (fork tip tip))

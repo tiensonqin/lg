@@ -1,0 +1,23 @@
+true 1
+bc 1
+1 1 1 1
+[1 2]
+7
+[:callee :arg]
+3
+[:left :right]
+30
+[:first :second]
+a-b
+[:separator :items]
+0
+(1 2) 1
+:else
+0
+2
+2
+:a
+[:k1 :v1 :k2 :v2 :s1 :s2 :a :b]
+true 3
+false true 3
+4 5

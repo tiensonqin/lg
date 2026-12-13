@@ -1,0 +1,22 @@
+(:require [_parametric :as p])
+(defvariant fruit apple orange)
+(defn id [x] x)
+(def n (atom 0))
+(defn tick [x] (do (swap! n inc) x))
+
+(println (first (id (map tick (range 0 1000)))))
+(println @n)
+(println (first (p/id (map tick (range 0 1000)))))
+(println @n)
+(println (match (id apple) apple 1 orange 2))
+(println (match (p/id orange) apple 1 orange 2))
+(println ((id (fn [x] (+ x 1))) 3))
+(println ((p/id (fn [x] (+ x 1))) 4))
+(println (p/through inc 5))
+(println (id [1 2 3]))
+(let [local-id (fn [x] x)]
+  (println (local-id 7))
+  (println (local-id "str")))
+(let [compose (fn [f g] (fn [x] (f (g x))))]
+  (println ((compose inc inc) 8))
+  (println ((compose lg.str/trim lg.str/upper-case) " hello ")))

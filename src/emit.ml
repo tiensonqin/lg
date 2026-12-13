@@ -7,10 +7,10 @@ open Typ
 open Infer
 
 (* TImplicit is invisible downstream: binders, args and printers see
-   the wrapped dictionary type *)
-(* leftover free vars are emitted as `any` — dynamic at the OCaml
-   boundary (printer falls back to str_dyn, call sites box literals) *)
-let repr t = match Typ.dimp t with TVar _ -> TAny | u -> u
+   the wrapped dictionary type.  Type variables remain type variables here:
+   they compile to native OCaml polymorphism, while only the explicit TAny
+   type uses the dynamic representation. *)
+let repr t = Typ.dimp t
 
 let line_directive_file f =
   (* emit paths relative to the cwd when possible — absolute paths make the
@@ -53,7 +53,13 @@ let melange = ref false
 
 let sanitize s = munge s
 
-let buf_add = Buffer.add_string
+(* A source directive supplies its own newline, whether emitted directly
+   or at the start of a separately rendered operand. *)
+let buf_add b s =
+  let n = Buffer.length b in
+  if n > 0 && String.starts_with ~prefix:"\n# " s && Buffer.nth b (n - 1) = ' '
+  then Buffer.truncate b (n - 1);
+  Buffer.add_string b s
 
 let ocaml_str s = Printf.sprintf "%S" s
 let ocaml_char = function
@@ -79,11 +85,6 @@ let sym_expr s =
 
 (* current enclosing module — same-module globals emit unqualified *)
 let cur_mod = ref ""
-
-(* declared signature of every emitted defn, keyed "Mod/munged_name" —
-   emit_call consults it so conv boxes toward the callee's own boundary
-   (free scheme vars -> dyn) instead of the call-site instantiation. *)
-let sig_tbl : (string, ty) Hashtbl.t = Hashtbl.create 97
 
 (* variant ctor lookup: "Mod.munged" -> ("Mod.Ctor", nfields) *)
 let cur_v : (string, string * int) Hashtbl.t = Hashtbl.create 16
@@ -228,8 +229,7 @@ let rec emit_expr ?(local = false) (b : Buffer.t) (e : expr) : unit =
     (* a self-recursive fn's callers share the *binder's* return var
        (sb.bty), which may resolve differently from the EFun node's own
        ety ret (e.g. a match arm pinched it to unit while the body
-       still emits dyn). Convert the body to what callers see — that is
-       the sig emit_call consults via `sret`. *)
+       still emits dyn). Convert the body to the type callers see. *)
     let ret_ty =
       match fn.Ast.fself with
       | Some sb -> sb.Ast.bty
@@ -245,7 +245,7 @@ let rec emit_expr ?(local = false) (b : Buffer.t) (e : expr) : unit =
      | None -> ()))
   | ECall (ce, args) -> emit_call b e ce args
   | EOCamlCall (ce, oargs) ->
-    (* direct OCaml call: positional args first, then ~lbl:v — optional
+    (* direct OCaml call in source order, including ~lbl:v — optional
        params supplied by value emit the same (~opt:v) *)
     buf_add b "(";
     emit_expr b ce;
@@ -347,9 +347,9 @@ let rec emit_expr ?(local = false) (b : Buffer.t) (e : expr) : unit =
     buf_add b ((if stk then "(stack_ " else "") ^ "(Some " ^ arg_str ~local e ^ ")" ^ (if stk then ")" else ""))
   | EOpt None -> buf_add b "None"
   | EBox e -> buf_add b (box_deep e.ety (arg_str e))
-  | EUnbox (e', t') -> buf_add b ("(" ^ unbox_fn t' ^ " " ^ arg_str e' ^ ")")
-  | EUnboxOpt (e', t') ->
-    buf_add b ("(match " ^ arg_str e' ^ " with Some d -> Some (" ^ unbox_fn t' ^ " d) | None -> None)")
+  | EUnbox (inner, t) -> buf_add b (conv t TAny (arg_str inner))
+  | EUnboxOpt (inner, t) ->
+    buf_add b (conv (TOption t) (TOption TAny) (arg_str inner))
   | EMatchOpt (src, bd, t, x) ->
     if is_any src.ety then begin
       buf_add b "(match "; emit_expr ~local:(src.emode = Ast.Local) b src; buf_add b " with Lg_rt.DOpt (Some ";
@@ -414,7 +414,6 @@ and emit_call b (e : expr) ce args =
     | Ast.EGlobal _ -> false
     | _ -> a.emode = Ast.Local
   in
-  let forwarded_local a = match a.desc with Ast.ELocal _ -> true | _ -> false in
   match ce.desc with
   | EBuiltin name -> emit_builtin_call ~call_local b ret name args
   | EGlobal (m, n, _) when find_ctor m n <> None ->
@@ -442,20 +441,11 @@ and emit_call b (e : expr) ce args =
          String.concat ", " (List.mapi carg args) ^ "))");
     if call_local then buf_add b ")"
   | _ ->
-    (* box args into dyn when the callee's formal param is `any`. For an
-       EGlobal the conv must follow the callee's *stored* signature — its
-       free scheme vars emit as `dyn` — not the call-site instantiation
-       (which binds those vars to the argument's concrete type and would
-       emit an identity where a box is needed). The same applies to the
-       call's result: its runtime type is the stored return with vars at
-       dyn, so wrap the call in conv from stored-ret to the expected type. *)
+    (* Instantiation preserves explicit any slots. Use the inferred
+       call signature for both native polymorphism and conversions. *)
     (match ce.desc with
-     | EGlobal (m, n, _) when Hashtbl.mem sig_tbl (m ^ "/" ^ n) ->
-       let pts, sret =
-         (match repr (Hashtbl.find sig_tbl (m ^ "/" ^ n)) with
-          | TFun (ts, r) -> (ts, r)
-          | _ -> ([], TAny))
-       in
+     | EGlobal (m, n, _) ->
+       let pts = match repr ce.ety with TFun (ts, _) -> ts | _ -> [] in
        let c = Buffer.create 64 in
        buf_add c "("; emit_expr c ce;
        if args = [] then buf_add c " ()";
@@ -472,10 +462,10 @@ and emit_call b (e : expr) ce args =
              | Some ps -> i < List.length ps && List.nth ps i
              | None -> false
            in
-           buf_add c (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:(ident && pborrows && arg_local a) a)))
+           buf_add c (conv p a.ety (arg_str ~local:(ident && pborrows && arg_local a) a)))
          args;
        buf_add c ")";
-       buf_add b (conv ret sret (Buffer.contents c))
+       buf_add b (Buffer.contents c)
      | ELocal lb when lb.bid = !fbip_self ->
        (* fbip self-call: the accumulator arg is an in-place update *)
        let pts = match repr ce.ety with TFun (ts, _) -> ts | _ -> [] in
@@ -490,14 +480,14 @@ and emit_call b (e : expr) ce args =
                 fbip_rec_arg b (Hashtbl.find fbip_params pb.Ast.bid) pb a
               else
                 let p = if i < List.length pts then List.nth pts i else TAny in
-                buf_add b (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:false a)))
+                buf_add b (conv p a.ety (arg_str ~local:false a)))
             args
         | None ->
           List.iteri
             (fun i a ->
               buf_add b " ";
               let p = if i < List.length pts then List.nth pts i else TAny in
-              buf_add b (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:false a)))
+              buf_add b (conv p a.ety (arg_str ~local:false a)))
             args);
        buf_add b ")"
      | _ ->
@@ -511,7 +501,7 @@ and emit_call b (e : expr) ce args =
            let p = if i < List.length pts then List.nth pts i else TAny in
            (* non-defn callees (vars, fields, closures) take global
               params — never stack_ an argument *)
-           buf_add b (conv ~forwarded:(forwarded_local a) p a.ety (arg_str ~local:false a)))
+           buf_add b (conv p a.ety (arg_str ~local:false a)))
          args;
        buf_add b ")");
 
@@ -568,7 +558,7 @@ and dyn_ctor t =
   | TString -> "DStr" | TKeyword -> "DKw" | TSymbol -> "DSym" | TUnit -> "DUnit"
   | TOption _ -> "DOpt" | TList _ | TSeq _ -> "DList" | TVec _ -> "DVec"
   | TMap _ -> "DMap" | TSet _ -> "DSet"
-  | _ -> "DStr"
+  | _ -> invalid_arg ("no dynamic constructor for " ^ string_of_ty t)
 
 and unbox_fn t =
   match repr t with
@@ -576,7 +566,7 @@ and unbox_fn t =
   | TChar -> "Lg_rt.as_char" | TString -> "Lg_rt.as_string" | TKeyword -> "Lg_rt.as_kw"
   | TSymbol -> "Lg_rt.as_sym" | TUnit -> "Lg_rt.as_unit" | TOption _ -> "Lg_rt.as_opt"
   | TList _ -> "Lg_rt.as_list" | TSeq _ -> "Lg_rt.as_seq" | TVec _ -> "Lg_rt.as_vec" | TMap _ -> "Lg_rt.as_map"
-  | TSet _ -> "Lg_rt.as_set" | _ -> "Lg_rt.as_string"
+  | TSet _ -> "Lg_rt.as_set" | _ -> invalid_arg ("no dynamic projection for " ^ string_of_ty t)
 
 (* deep box: a homogeneous collection crossed into `any` is re-boxed
    element-wise so the OCaml type is the closed Lg_rt.dyn *)
@@ -592,7 +582,6 @@ and box_deep ety es =
     let vs = List.mapi (fun i _ -> "t" ^ string_of_int i) ts in
     "(let (" ^ String.concat ", " vs ^ ") = " ^ es ^ " in Lg_rt.DVec (Clj_core.Vec.of_list ["
     ^ String.concat "; " (List.map2 (fun v ty -> box_deep ty v) vs ts) ^ "]))"
-  | TFun _ -> "(ignore (" ^ es ^ "); Lg_rt.DStr \"<fn>\")"
   | TCon (n, _) when Hashtbl.mem Infer.all_vtypes n -> variant_box ety es
   | TAny -> es
   | TUnit -> "(ignore (" ^ es ^ "); Lg_rt.DUnit)"
@@ -609,12 +598,10 @@ and realize ret s =
   | TSet _ -> "(Clj_core.Set.of_list (Clj_core.Seq.to_list " ^ s ^ "))"
   | _ -> s
 
-(* box a user defvariant value into dyn: per-ctor match -> DVariant.
-   Poly ('a) fields box as a literal marker — an OCaml 'a is not a dyn. *)
+(* Box each field at the actual type of this variant instance. *)
 and variant_box ety es =
-  let n = match repr ety with TCon (n, _) -> n | _ -> "" in
-  let targs = match repr ety with TCon (_, ps) -> ps | _ -> [] in
-  let ctors = try Hashtbl.find Infer.all_vtypes n with Not_found -> [] in
+  let n = match repr ety with TCon (n, _) -> n | _ -> assert false in
+  let ctors = Hashtbl.find Infer.all_vtypes n in
   let arm c =
     let vc = Hashtbl.find Infer.all_variants c in
     (* same-module ctor refs are unqualified *)
@@ -625,28 +612,8 @@ and variant_box ety es =
           (String.length vc.Infer.vc_ocaml - String.length pfx)
       else vc.Infer.vc_ocaml
     in
-    let ftys, retv =
-      match repr vc.Infer.vc_scheme.Typ.sty with
-      | Typ.TFun (fs, r) -> (fs, r)
-      | r -> ([], r)
-    in
-    let tvars = match repr retv with Typ.TCon (_, vs) -> vs | _ -> [] in
-    let box_f i t =
-      let t =
-        match repr t with
-        | Typ.TVar _ as tv ->
-          (match
-             List.combine tvars targs
-             |> List.find_opt (fun (tv2, _) -> Typ.dimp tv2 == tv)
-           with
-           | Some (_, a) -> a
-           | None -> t)
-        | _ -> t
-      in
-      match repr t with
-      | Typ.TVar _ -> "Lg_rt.DStr \"<poly>\""
-      | _ -> box_deep t ("f" ^ string_of_int i)
-    in
+    let ftys = Infer.variant_fields Syntax.no_loc ety vc in
+    let box_f i t = box_deep t ("f" ^ string_of_int i) in
     let pat =
       match ftys with
       | [] -> vc_ocaml
@@ -707,16 +674,13 @@ and as_dyn_list e =
   | TList el | TVec el | TSeq el | TSet el | TOption el ->
     if is_any el then as_list e
     else
-      (match repr el with
-       | TCon (n, _) when Hashtbl.mem Infer.all_vtypes n ->
-         "(List.map (fun x -> " ^ variant_box el "x" ^ ") " ^ as_list e ^ ")"
-       | _ -> "(List.map (fun x -> Lg_rt." ^ dyn_ctor el ^ " x) " ^ as_list e ^ ")")
+      "(List.map (fun x -> " ^ box_deep el "x" ^ ") " ^ as_list e ^ ")"
   | _ -> as_list e
 
 (* element conversion across the any boundary: a concrete value is boxed
    when the target type is `any`, a dyn is unboxed when the target type is
    concrete *)
-and conv ?(forwarded = false) ty src s =
+and conv ty src s =
   let p = repr ty and a = repr src in
   (match p, a with
    | TFun (pts, pr), TFun (ats, ar) ->
@@ -732,7 +696,7 @@ and conv ?(forwarded = false) ty src s =
      (* Forward a local value directly when neither the arguments nor
         result need adapting. Otherwise each recursive step can stack
         another closure around the same callback. *)
-     if forwarded && List.length pts = List.length ats && args = vs && body = call then s
+     if List.length pts = List.length ats && args = vs && body = call then s
      else "(fun " ^ (if vs = [] then "()" else String.concat " " vs) ^ " -> " ^ body ^ ")"
    | TTuple ps, TTuple as_ when List.length ps = List.length as_ ->
      let vs = List.mapi (fun i _ -> "cv" ^ string_of_int i ^ "_" ^ string_of_int (fresh_uid ())) ps in
@@ -1285,10 +1249,7 @@ and fbip_flow p pidx sb e : bool =
     free a && fbip_flow p pidx sb x && fbip_flow p pidx sb y
   | _ -> free e
 
-(* a fully concrete type: no unresolved tvars anywhere. TVar args are
-   the one case where `repr` lies — it maps them to TAny, which would
-   emit dyn-keyed builders while infer instantiates the fn's use site
-   with a concrete type (the emitted builder then disagrees). *)
+(* Require a known accumulator layout before selecting a builder. *)
 and conc_ty t =
   match Typ.dimp t with
   | TVar _ -> false
@@ -1524,39 +1485,14 @@ and emit_builtin_call ?(call_local = false) b ret name args =
      buf_add b
        (if !melange then "(Lg_node.now_ms ())"
         else "(int_of_float (Unix.gettimeofday () *. 1000.))")
-   (* string library *)
-   | "subs" ->
-     if List.length args = 3 then
-       buf_add b ("(String.sub " ^ conv TString (t 0) (a 0) ^ " " ^ conv TInt (t 1) (a 1)
-                  ^ " (" ^ conv TInt (t 2) (a 2) ^ " - " ^ a 1 ^ "))")
-     else
-       buf_add b ("(String.sub " ^ conv TString (t 0) (a 0) ^ " " ^ conv TInt (t 1) (a 1)
-                  ^ " (String.length " ^ a 0 ^ " - " ^ a 1 ^ "))")
-   | "split" -> buf_add b ("(Lg_rt.split_on " ^ conv TString (t 1) (a 1) ^ " " ^ conv TString (t 0) (a 0) ^ ")")
-   | "join" ->
-     (* each element is coerced with its own printer, like str *)
-     let sep_s, cidx =
-       if List.length args = 2 then (conv TString (t 0) (a 0), 1) else ("\"\"", 0)
-     in
-     let el =
-       match repr (t cidx) with
-       | TList x | TVec x | TSet x | TSeq x -> x
-       | TMap (k, v) -> TTuple [ k; v ]
-       | TString -> TChar
-       | _ -> TAny
-     in
-     buf_add b ("(String.concat " ^ sep_s ^ " (List.map " ^ gen_printer el
-                ^ " " ^ as_list (List.nth args cidx) ^ "))")
-   | "trim" -> buf_add b ("(String.trim " ^ conv TString (t 0) (a 0) ^ ")")
-   | "triml" -> buf_add b ("(Lg_rt.triml " ^ conv TString (t 0) (a 0) ^ ")")
-   | "trimr" -> buf_add b ("(Lg_rt.trimr " ^ conv TString (t 0) (a 0) ^ ")")
-   | "upper-case" -> buf_add b ("(String.uppercase_ascii " ^ conv TString (t 0) (a 0) ^ ")")
-   | "lower-case" -> buf_add b ("(String.lowercase_ascii " ^ conv TString (t 0) (a 0) ^ ")")
-   | "blank?" -> buf_add b ("(Lg_rt.str_blank " ^ conv TString (t 0) (a 0) ^ ")")
-   | "includes?" -> buf_add b ("(Lg_rt.str_contains " ^ conv TString (t 0) (a 0) ^ " " ^ conv TString (t 1) (a 1) ^ ")")
-   | "starts-with?" -> buf_add b ("(String.starts_with ~prefix:" ^ conv TString (t 1) (a 1) ^ " " ^ conv TString (t 0) (a 0) ^ ")")
-   | "ends-with?" -> buf_add b ("(String.ends_with ~suffix:" ^ conv TString (t 1) (a 1) ^ " " ^ conv TString (t 0) (a 0) ^ ")")
-   | "replace" -> buf_add b ("(Lg_rt.str_replace_lit " ^ conv TString (t 1) (a 1) ^ " " ^ conv TString (t 2) (a 2) ^ " " ^ conv TString (t 0) (a 0) ^ ")")
+   | name when Primitive.mem name ->
+     let signatures = Primitive.signatures name in
+     let s = Primitive.select Syntax.no_loc name signatures (List.length args) in
+     let fn = primitive_function s (List.map (fun e -> e.ety) args) in
+     let operands = List.mapi (fun i -> function
+         | Primitive.Value expected -> conv expected (t i) (a i)
+         | Primitive.Collection | Primitive.Arbitrary -> a i) s.parameters in
+     buf_add b ("(" ^ fn ^ " " ^ String.concat " " operands ^ ")")
    (* regex-lite: Str on native, JS RegExp (Lg_node) on melange *)
    | "re-find" ->
      buf_add b
@@ -1600,11 +1536,6 @@ and emit_builtin_call ?(call_local = false) b ret name args =
       | `Map -> buf_add b ("(Clj_core.Map.is_empty " ^ a 0 ^ ")")
       | `Seq -> buf_add b ("(" ^ "Clj_core.Seq.is_empty" ^ " " ^ a 0 ^ ")")
       | `Str -> buf_add b ("(String.length " ^ a 0 ^ " = 0)"))
-   | "map?" ->
-     (match repr (t 0) with
-      | TMap _ -> buf_add b "true"
-      | TAny -> buf_add b ("(match " ^ a 0 ^ " with Lg_rt.DMap _ -> true | _ -> false)")
-      | _ -> buf_add b "false")
    | "contains?" ->
      (match coll with
       | `Vec -> buf_add b ("(Clj_core.Vec.contains_ " ^ a 0 ^ " " ^ a 1 ^ ")")
@@ -1636,17 +1567,12 @@ and emit_builtin_call ?(call_local = false) b ret name args =
         if List.length args = 3 then buf_add b ("(if Clj_core.Set.contains_ " ^ a 0 ^ " " ^ a 1 ^ " then " ^ a 1 ^ " else " ^ a 2 ^ ")")
         else buf_add b ("(if Clj_core.Set.contains_ " ^ a 0 ^ " " ^ a 1 ^ " then Some " ^ a 1 ^ " else None)")
       | `Map ->
-        (match repr (t 0) with
-         | TMap (k, _) when is_any k ->
-           let kd = box_of (List.nth args 1) in
-           if List.length args = 3 then buf_add b (dyn_map_get_or (box_of (List.nth args 2)) (a 0) kd)
-           else buf_add b (dyn_map_get (a 0) kd)
-         | _ ->
-           if List.length args = 3 then
-             let vt = match repr (t 0) with TMap (_, v) -> v | _ -> TAny in
-             let dv = if is_any vt then box_of (List.nth args 2) else a 2 in
-             buf_add b ("(Clj_core.Map.get_or " ^ dv ^ " " ^ a 0 ^ " " ^ a 1 ^ ")")
-           else buf_add b ("(Clj_core.Map.get " ^ a 0 ^ " " ^ a 1 ^ ")"))
+        (* The key and value representations are independent. *)
+        let kt, vt = match repr (t 0) with TMap (k, v) -> k, v | _ -> assert false in
+        let key = conv kt (t 1) (a 1) in
+        if List.length args = 3 then
+          buf_add b ("(Clj_core.Map.get_or " ^ conv vt (t 2) (a 2) ^ " " ^ a 0 ^ " " ^ key ^ ")")
+        else buf_add b ("(Clj_core.Map.get " ^ a 0 ^ " " ^ key ^ ")")
       | `Seq ->
         if List.length args = 3 then
           buf_add b ("(match Clj_core.Seq.nth_opt " ^ a 0 ^ " " ^ a 1 ^ " with Some v -> v | None -> " ^ a 2 ^ ")")
@@ -1654,6 +1580,11 @@ and emit_builtin_call ?(call_local = false) b ret name args =
       | `Str -> buf_add b "(failwith \"get on string\")")
    | "nth" ->
      (match repr (t 0) with
+      | TAny ->
+        let items = "(Lg_rt.dyn_to_list " ^ a 0 ^ ")" in
+        if List.length args = 3 then
+          buf_add b ("(match List.nth_opt " ^ items ^ " " ^ a 1 ^ " with Some v -> v | None -> " ^ conv TAny (t 2) (a 2) ^ ")")
+        else buf_add b ("(List.nth " ^ items ^ " " ^ a 1 ^ ")")
       | TTuple ts ->
         let idx = match (List.nth args 1).desc with EInt i -> i | _ -> 0 in
         let names = List.mapi (fun i _ -> "__t" ^ string_of_int i) ts in
@@ -2045,56 +1976,6 @@ and emit_builtin_call ?(call_local = false) b ret name args =
         | TSeq de -> buf_add b ("(Clj_core.Seq.fold_left (fun acc x -> Clj_core.Seq.cons x acc) " ^ a 0 ^ " " ^ seq_elem_conv de (t 1) (as_seq (List.nth args 1)) ^ ")")
         | _ -> buf_add b ("(Clj_core.Seq.fold_left (fun acc x -> Clj_core.Seq.cons x acc) " ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")"))
       | `Str -> buf_add b "(failwith \"into string\")")
-   | "int?" | "float?" | "bool?" | "char?" | "string?" | "keyword?" | "symbol?"
-   | "unit?" | "list?" | "vec?" | "set?" | "coll?" | "seq?" | "number?" | "fn?" ->
-     (* tag check on dyn; constant-folded when the static type already
-        answers the question *)
-     let tags =
-       match name with
-       | "int?" -> [ "DInt" ] | "float?" -> [ "DFloat" ] | "bool?" -> [ "DBool" ]
-       | "char?" -> [ "DChar" ] | "string?" -> [ "DStr" ] | "keyword?" -> [ "DKw" ]
-       | "symbol?" -> [ "DSym" ] | "list?" -> [ "DList" ] | "vec?" -> [ "DVec" ]
-       | "set?" -> [ "DSet" ] | "seq?" -> [ "DList" ]
-       | "coll?" -> [ "DVec"; "DList"; "DMap"; "DSet" ]
-       | "number?" -> [ "DInt"; "DFloat" ] | _ -> []
-     in
-     (match repr (t 0) with
-      | TAny ->
-        if name = "unit?" then
-          buf_add b ("(match " ^ a 0 ^ " with Lg_rt.DUnit -> true | _ -> false)")
-        else if name = "fn?" then buf_add b "false"  (* fns are never boxed *)
-        else buf_add b ("(match " ^ a 0 ^ " with "
-                        ^ String.concat " | " (List.map (fun tg -> "Lg_rt." ^ tg ^ " _") tags)
-                        ^ " -> true | _ -> false)")
-      | rep ->
-        let answer =
-          match name, rep with
-          | "unit?", TUnit -> Some true
-          | "unit?", _ -> Some false
-          | "fn?", TFun _ -> Some true
-          | "fn?", _ -> Some false
-          | "coll?", (TVec _ | TList _ | TMap _ | TSet _) -> Some true
-          | "coll?", _ -> Some false
-          | "number?", (TInt | TFloat) -> Some true
-          | "number?", _ -> Some false
-          | "seq?", (TList _ | TSeq _) -> Some true
-          | "seq?", _ -> Some false
-          | "int?", TInt | "float?", TFloat | "bool?", TBool | "char?", TChar
-          | "string?", TString | "keyword?", TKeyword | "symbol?", TSymbol
-          | "list?", TList _ | "vec?", TVec _ | "set?", TSet _ -> Some true
-          | _ -> Some false
-        in
-        (match answer with
-         | Some b' -> buf_add b (string_of_bool b')
-         | None -> buf_add b ("(match " ^ a 0 ^ " with None -> true | _ -> false)")))
-   | "zero?" | "pos?" | "neg?" | "even?" | "odd?" ->
-     let unb = if is_any (t 0) then "(Lg_rt.as_int " ^ a 0 ^ ")" else a 0 in
-     (match name with
-      | "zero?" -> buf_add b ("(" ^ unb ^ " = 0)")
-      | "pos?" -> buf_add b ("(" ^ unb ^ " > 0)")
-      | "neg?" -> buf_add b ("(" ^ unb ^ " < 0)")
-      | "even?" -> buf_add b ("(" ^ unb ^ " mod 2 = 0)")
-      | _ -> buf_add b ("(" ^ unb ^ " mod 2 <> 0)"))
    | "take" -> buf_add b (realize ret ("(" ^ sfn "take" ^ " " ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")"))
    | "drop" -> buf_add b (realize ret ("(" ^ sfn "drop" ^ " " ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")"))
    | "take-while" -> buf_add b ("(" ^ sfn "take-while" ^ " " ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")")
@@ -2208,17 +2089,6 @@ and emit_builtin_call ?(call_local = false) b ret name args =
        let boxed = if is_any v_arg.ety then arg_str v_arg else box_of v_arg in
        buf_add b ("(Lg_rt.dyn_map_of_nest_map (Clj_core.Map.assoc_in " ^ dyn_map_arg (List.nth args 0)
                   ^ " " ^ kw_list ^ " (Clj_core.Map.Leaf " ^ boxed ^ ")))")
-   | "comp" -> buf_add b ("(fun x__ -> " ^ a 0 ^ " (" ^ a 1 ^ " x__))")
-   | "juxt" ->
-     (* each branch result needs boxing when juxt's vec element is `any`
-        (hetero juxt like (juxt inc str)) *)
-     let elem = match repr ret with TFun (_, TVec e) -> e | _ -> TAny in
-     let res i = match repr (t i) with TFun (_, r) -> r | _ -> TAny in
-     let call i =
-       let e = a i ^ " x__" in
-       if is_any elem && not (is_any (res i)) then box_deep (res i) e else e
-     in
-     buf_add b ("(fun x__ -> (Clj_core.Vec.of_list [" ^ call 0 ^ "; " ^ call 1 ^ "]))")
    | "partial" ->
      buf_add b ("(fun x__ -> (" ^ a 0 ^ String.concat "" (List.init (List.length args - 1) (fun i -> " " ^ a (i + 1))) ^ " x__))")
    | "mapcat" ->
@@ -2236,7 +2106,6 @@ and emit_builtin_call ?(call_local = false) b ret name args =
        | _ -> "Clj_core.Seq.of_list"
      in
      buf_add b (realize ret ("(" ^ sfn "mapcat" ^ " (fun x -> " ^ coerce ^ " (" ^ a 0 ^ " x)) " ^ as_seq (List.nth args 1) ^ ")"))
-   | "interpose" -> buf_add b (realize ret ("(" ^ sfn "interpose" ^ " " ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")"))
    | "reverse" -> buf_add b (realize ret ("(" ^ "Clj_core.Seq.reverse" ^ " " ^ as_seq (List.nth args 0) ^ ")"))
    | "distinct" -> buf_add b (realize ret ("(" ^ sfn "distinct" ^ " " ^ as_seq (List.nth args 0) ^ ")"))
    | "second" -> buf_add b ("(" ^ "Clj_core.Seq.second" ^ " " ^ as_seq (List.nth args 0) ^ ")")
@@ -2259,8 +2128,6 @@ and emit_builtin_call ?(call_local = false) b ret name args =
      if List.length args = 2 then buf_add b ("(Clj_core.Seq.sort ~cmp:" ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")")
      else buf_add b ("(Clj_core.Seq.sort " ^ as_seq (List.nth args 0) ^ ")")
    | "sort-by" -> buf_add b ("(" ^ "Clj_core.Seq.sort" ^ " ~cmp:(fun x y -> Stdlib.compare (" ^ a 0 ^ " x) (" ^ a 0 ^ " y)) " ^ as_seq (List.nth args 1) ^ ")")
-   | "group-by" -> buf_add b ("(Lg_rt.group_by " ^ a 0 ^ " " ^ as_list (List.nth args 1) ^ ")")
-   | "frequencies" -> buf_add b ("(Lg_rt.frequencies " ^ as_list (List.nth args 0) ^ ")")
    | "swap!" -> buf_add b ("(Clj_core.Atom.swap_bang " ^ a 0 ^ " " ^ a 1 ^ ")")
    | "some?" ->
      buf_add b
@@ -2365,6 +2232,27 @@ and list_of_ty t : string =
   | TString -> "Lg_rt.string_chars"
   | _ -> "Lg_rt.dyn_to_list"
 
+and primitive_function (s : Primitive.signature) types =
+  match s.implementation with
+  | Primitive.Function code -> code
+  | Primitive.Predicate (matches, tags) ->
+    (match repr (List.hd types) with
+     | TAny when tags <> [] ->
+       let patterns = List.map (fun tag -> "Lg_rt." ^ tag) tags in
+       "(function " ^ String.concat " | " patterns ^ " -> true | _ -> false)"
+     | t -> "(fun _ -> " ^ string_of_bool (matches t) ^ ")")
+  | Primitive.Join ->
+    let coll = List.hd (List.rev types) in
+    let elem = match repr coll with
+      | TList x | TVec x | TSet x | TSeq x -> x
+      | TMap (k, v) -> TTuple [k; v]
+      | TString -> TChar
+      | _ -> TAny
+    in
+    let params, sep = if List.length types = 2 then "sep c", "sep" else "c", "\"\"" in
+    "(fun " ^ params ^ " -> String.concat " ^ sep ^ " (List.map " ^ gen_printer elem
+    ^ " (" ^ list_of_ty coll ^ " c)))"
+
 and emit_builtin_value name ty =
   let ats =
     match repr ty with TFun (a, _) -> a | _ -> []
@@ -2398,13 +2286,6 @@ and emit_builtin_value name ty =
   | "throw" -> "(fun e -> raise e)"
   | "atom" -> "Clj_core.Atom.atom" | "deref" -> "Clj_core.Atom.deref"
   | "reset!" -> "Clj_core.Atom.reset_bang" | "swap!" -> "Clj_core.Atom.swap_bang"
-  | "comp" -> "(fun f g x -> f (g x))"
-  | "juxt" ->
-    let fr = match repr (arg 0) with TFun (_, r) -> r | _ -> TAny
-    and gr = match repr (arg 1) with TFun (_, r) -> r | _ -> TAny in
-    let rec final_ret t = match repr t with TFun (_, r) -> final_ret r | t -> t in
-    let el = match repr (final_ret ty) with TVec e -> e | _ -> TAny in
-    "(fun f g x -> (Clj_core.Vec.of_list [" ^ conv el fr "(f x)" ^ "; " ^ conv el gr "(g x)" ^ "]))"
   | "mapcat" -> "(fun f c -> Clj_core.Seq.mapcat f (" ^ sq 1 ^ " c))"
   | "reverse" -> "(fun c -> Clj_core.Seq.reverse (" ^ sq 0 ^ " c))"
   | "sort" -> "(fun c -> Clj_core.Seq.sort (" ^ sq 0 ^ " c))"
@@ -2413,7 +2294,6 @@ and emit_builtin_value name ty =
   | "drop" -> "(fun n c -> Clj_core.Seq.drop n (" ^ sq 1 ^ " c))"
   | "take-while" -> "(fun p c -> Clj_core.Seq.take_while p (" ^ sq 1 ^ " c))"
   | "drop-while" -> "(fun p c -> Clj_core.Seq.drop_while p (" ^ sq 1 ^ " c))"
-  | "interpose" -> "(fun sep c -> Clj_core.Seq.interpose sep (" ^ sq 1 ^ " c))"
   | "distinct" -> "(fun c -> Clj_core.Seq.distinct (" ^ sq 0 ^ " c))"
   | "iterate" -> "(fun f x -> Clj_core.Seq.iterate f x)"
   | "repeat" -> "(fun x -> Clj_core.Seq.repeat x)"
@@ -2435,41 +2315,18 @@ and emit_builtin_value name ty =
   | "seq" -> "(fun c -> Clj_core.Seq.seq (" ^ sq 0 ^ " c))"
   | "nth" -> "(fun c i -> Clj_core.Seq.nth (" ^ sq 0 ^ " c) i)"
   | "nthrest" -> "(fun c n -> Clj_core.Seq.nthrest (" ^ sq 0 ^ " c) n)"
-  | "group-by" -> "(fun f c -> Lg_rt.group_by f (" ^ ls 1 ^ " c))"
-  | "frequencies" -> "(fun c -> Lg_rt.frequencies (" ^ ls 0 ^ " c))"
   | "zipmap" -> "(fun ks vs -> Clj_core.Map.of_list (List.combine (" ^ ls 0 ^ " ks) (" ^ ls 1 ^ " vs)))"
   | "split-at" -> "(fun n c -> (let (x, y) = Clj_core.Seq.split_at n (" ^ sq 1 ^ " c) in Clj_core.Vec.of_list [x; y]))"
   | "split-with" -> "(fun p c -> (let (x, y) = Clj_core.Seq.split_with p (" ^ sq 1 ^ " c) in Clj_core.Vec.of_list [x; y]))"
   | "slurp" -> "(fun p -> let ic = open_in_bin p in let s = really_input_string ic (in_channel_length ic) in close_in ic; s)"
   | "file-exists?" -> "Sys.file_exists"
-  | "trim" -> "String.trim" | "triml" -> "Lg_rt.triml" | "trimr" -> "Lg_rt.trimr"
-  | "upper-case" -> "String.uppercase_ascii" | "lower-case" -> "String.lowercase_ascii"
-  | "blank?" -> "Lg_rt.str_blank"
-  | "split" -> "(fun s sep -> Lg_rt.split_on sep s)"
-  | "includes?" -> "Lg_rt.str_contains" | "replace" -> "(fun s m r -> Lg_rt.str_replace_lit m r s)"
+  | name when Primitive.mem name ->
+    primitive_function (List.hd (Primitive.signatures name)) ats
   | "union" -> "Clj_core.Set.union" | "intersection" -> "Clj_core.Set.intersection"
   | "difference" -> "Clj_core.Set.difference" | "subset?" -> "Clj_core.Set.subset_"
   | "superset?" -> "Clj_core.Set.superset_" | "select" -> "Clj_core.Set.select"
-  | "zero?" -> "(fun x -> x = 0)" | "pos?" -> "(fun x -> x > 0)" | "neg?" -> "(fun x -> x < 0)"
-  | "even?" -> "(fun x -> x mod 2 = 0)" | "odd?" -> "(fun x -> x mod 2 <> 0)"
-  | "int?" -> "(fun x -> match x with Lg_rt.DInt _ -> true | _ -> false)"
-  | "float?" -> "(fun x -> match x with Lg_rt.DFloat _ -> true | _ -> false)"
-  | "bool?" -> "(fun x -> match x with Lg_rt.DBool _ -> true | _ -> false)"
-  | "char?" -> "(fun x -> match x with Lg_rt.DChar _ -> true | _ -> false)"
-  | "string?" -> "(fun x -> match x with Lg_rt.DStr _ -> true | _ -> false)"
-  | "keyword?" -> "(fun x -> match x with Lg_rt.DKw _ -> true | _ -> false)"
-  | "symbol?" -> "(fun x -> match x with Lg_rt.DSym _ -> true | _ -> false)"
-  | "list?" -> "(fun x -> match x with Lg_rt.DList _ -> true | _ -> false)"
-  | "vec?" -> "(fun x -> match x with Lg_rt.DVec _ -> true | _ -> false)"
-  | "set?" -> "(fun x -> match x with Lg_rt.DSet _ -> true | _ -> false)"
-  | "map?" -> "(fun x -> match x with Lg_rt.DMap _ -> true | _ -> false)"
-  | "seq?" -> "(fun x -> match x with Lg_rt.DList _ -> true | _ -> false)"
-  | "coll?" -> "(fun x -> match x with Lg_rt.DVec _ | Lg_rt.DList _ | Lg_rt.DMap _ | Lg_rt.DSet _ -> true | _ -> false)"
-  | "number?" -> "(fun x -> match x with Lg_rt.DInt _ | Lg_rt.DFloat _ -> true | _ -> false)"
-  | "unit?" -> "(fun x -> match x with Lg_rt.DUnit -> true | _ -> false)"
   | "some?" -> "(fun x -> match x with Some _ -> true | _ -> false)"
   | "none?" -> "(fun x -> match x with None -> true | _ -> false)"
-  | "fn?" -> "(fun _ -> false)"
   | "keys" -> "(fun m -> List.of_seq (Clj_core.Map.keys m))" | "vals" -> "(fun m -> List.of_seq (Clj_core.Map.vals m))"
   | "conj" ->
     (match repr (arg 0) with
@@ -2920,15 +2777,6 @@ let emit_program (mods : modl list) : string =
      failwith ("module " ^ m.mname ^ " has only an .lgi interface — provide a .lg to emit/build")
    | None -> ());
   let b = Buffer.create 8192 in
-  List.iter
-    (fun m ->
-      List.iter
-        (function
-          | TDef d ->
-            Hashtbl.replace sig_tbl (m.ocaml_name ^ "/" ^ munge d.tname) d.tsch.sty
-          | _ -> ())
-        m.tops)
-    mods;
   Modes.collect_value_refs_program mods;
   buf_add b "(* generated by lg — do not edit *)\n";
   buf_add b ("module Lg_rt = struct\n" ^ Embedded_runtime.lg_rt_src ^ "\nend\n");
@@ -2946,15 +2794,6 @@ let emit_units (mods : modl list) : (string * string * string list) list =
    | Some m ->
      failwith ("module " ^ m.mname ^ " has only an .lgi interface — provide a .lg to emit/build")
    | None -> ());
-  List.iter
-    (fun m ->
-      List.iter
-        (function
-          | TDef d ->
-            Hashtbl.replace sig_tbl (m.ocaml_name ^ "/" ^ munge d.tname) d.tsch.sty
-          | _ -> ())
-        m.tops)
-    mods;
   Modes.collect_value_refs_program mods;
   let unit_of = Hashtbl.create 16 in
   List.iter (fun m -> Hashtbl.replace unit_of m.mname (String.lowercase_ascii m.ocaml_name)) mods;

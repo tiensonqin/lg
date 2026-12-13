@@ -347,38 +347,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----
@@ -451,46 +419,46 @@ let m = (
 (let mb__2 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in Lg_rt.mb_assoc mb__2 (Clj_core.Keyword.keyword "b") 2; Lg_rt.mb_assoc mb__2 (Clj_core.Keyword.keyword "c") 3; Lg_rt.mb_freeze mb__2) : (Clj_core.Keyword.t, int) Clj_core.Map.t)
 
 # 5 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get m (Clj_core.Keyword.keyword "b")))))))
+let () = (ignore ((let anf__20 = (Clj_core.Map.get m (Clj_core.Keyword.keyword "b")) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__20))))))
 
 # 6 "test/fbip.lg"
-let () = (ignore ((let w__1 = (Clj_core.Vec.of_list [10; 20]) in (print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (Clj_core.Vec.conj (List.fold_left Clj_core.Vec.conj w__1 (Clj_core.Vec.to_list (Clj_core.Vec.of_list [30; 40]))) 50)))))))
+let () = (ignore ((let w__1 = (Clj_core.Vec.of_list [10; 20]) in (let anf__21 = (let vb__3 = (Lg_rt.vb_of_vec w__1) in (Clj_core.Vec.iter (fun x -> Lg_rt.vb_push vb__3 x) (Clj_core.Vec.of_list [30; 40])); Lg_rt.vb_push vb__3 50; Lg_rt.vb_freeze vb__3) in (print_endline ((Lg_rt.str_vec (Lg_rt.str_int) anf__21)))))))
 let m2 = (
 # 7 "test/fbip.lg"
-(let mb__3 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "x"), 1); ((Clj_core.Keyword.keyword "y"), 2)]) in Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "z") 3; Lg_rt.mb_dissoc mb__3 (Clj_core.Keyword.keyword "x"); Lg_rt.mb_freeze mb__3) : (Clj_core.Keyword.t, int) Clj_core.Map.t)
+(let mb__4 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "x"), 1); ((Clj_core.Keyword.keyword "y"), 2)]) in Lg_rt.mb_assoc mb__4 (Clj_core.Keyword.keyword "z") 3; Lg_rt.mb_dissoc mb__4 (Clj_core.Keyword.keyword "x"); Lg_rt.mb_freeze mb__4) : (Clj_core.Keyword.t, int) Clj_core.Map.t)
 
 # 8 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get m2 (Clj_core.Keyword.keyword "z")))))))
+let () = (ignore ((let anf__22 = (Clj_core.Map.get m2 (Clj_core.Keyword.keyword "z")) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__22))))))
 
 # 9 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get m2 (Clj_core.Keyword.keyword "x")))))))
+let () = (ignore ((let anf__23 = (Clj_core.Map.get m2 (Clj_core.Keyword.keyword "x")) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__23))))))
 
 # 11 "test/fbip.lg"
-let () = (ignore ((let s__2 = (Clj_core.Vec.of_list [1; 2]) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_vec (Lg_rt.str_int) (Clj_core.Vec.conj s__2 9)) ^ (Lg_rt.str_string " / ") ^ (Lg_rt.str_vec (Lg_rt.str_int) s__2))))))))
+let () = (ignore ((let s__2 = (Clj_core.Vec.of_list [1; 2]) in (let anf__25 = (let anf__24 = (Clj_core.Vec.conj s__2 9) in ((Lg_rt.str_vec (Lg_rt.str_int) anf__24) ^ (Lg_rt.str_string " / ") ^ (Lg_rt.str_vec (Lg_rt.str_int) s__2))) in (print_endline ((Lg_rt.str_string anf__25)))))))
 let st = (
 # 12 "test/fbip.lg"
-(let sb__4 = (Lg_rt.sb_of_list [1]) in Lg_rt.sb_add sb__4 2; Lg_rt.sb_add sb__4 3; Lg_rt.sb_freeze sb__4) : int Clj_core.Set.t)
+(let sb__5 = (Lg_rt.sb_of_list [1]) in Lg_rt.sb_add sb__5 2; Lg_rt.sb_add sb__5 3; Lg_rt.sb_freeze sb__5) : int Clj_core.Set.t)
 
 # 13 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_bool (Clj_core.Set.contains_ st 2))))))
+let () = (ignore ((let anf__26 = (Clj_core.Set.contains_ st 2) in (print_endline ((Lg_rt.str_bool anf__26))))))
 let v2 = (
 # 15 "test/fbip.lg"
-(let vb__5 = (Lg_rt.vb_of_arr [|1; 2|]) in Lg_rt.vb_push vb__5 3; Lg_rt.vb_pop vb__5; Lg_rt.vb_freeze vb__5) : int Clj_core.Vec.t)
+(let vb__6 = (Lg_rt.vb_of_arr [|1; 2|]) in Lg_rt.vb_push vb__6 3; Lg_rt.vb_pop vb__6; Lg_rt.vb_freeze vb__6) : int Clj_core.Vec.t)
 
 # 16 "test/fbip.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) v2)))))
 let m3 = (
 # 17 "test/fbip.lg"
-(let mb__6 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 0)]) in Lg_rt.mb_assoc mb__6 (Clj_core.Keyword.keyword "a") 5; Lg_rt.mb_update mb__6 (Clj_core.Keyword.keyword "a") (fun x__3 -> (x__3 + 1)); Lg_rt.mb_freeze mb__6) : (Clj_core.Keyword.t, int) Clj_core.Map.t)
+(let mb__7 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 0)]) in Lg_rt.mb_assoc mb__7 (Clj_core.Keyword.keyword "a") 5; Lg_rt.mb_update mb__7 (Clj_core.Keyword.keyword "a") (fun x__3 -> (x__3 + 1)); Lg_rt.mb_freeze mb__7) : (Clj_core.Keyword.t, int) Clj_core.Map.t)
 
 # 18 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get m3 (Clj_core.Keyword.keyword "a")))))))
+let () = (ignore ((let anf__27 = (Clj_core.Map.get m3 (Clj_core.Keyword.keyword "a")) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__27))))))
 let src = (
 # 22 "test/fbip.lg"
 (Clj_core.Vec.of_list [1; 2; 3]) : int Clj_core.Vec.t)
 let grown = (
 # 23 "test/fbip.lg"
-((let rec go__6 = (fun i__4 acc__5 -> (if (i__4 < 5) then (go__6 (i__4 + 1) (begin Lg_rt.vb_push acc__5 i__4; acc__5 end)) else (Lg_rt.vb_freeze acc__5))) in (fun i__4 acc__5 -> go__6 i__4 (Lg_rt.vb_of_vec acc__5))) 0 src) : int Clj_core.Vec.t)
+((let rec go__6 = (fun i__4 acc__5 -> (if (i__4 < 5) then (let anf__28 = (i__4 + 1) in (go__6 anf__28 (begin Lg_rt.vb_push acc__5 i__4; acc__5 end))) else (Lg_rt.vb_freeze acc__5))) in (fun i__4 acc__5 -> go__6 i__4 (Lg_rt.vb_of_vec acc__5))) 0 src) : int Clj_core.Vec.t)
 
 # 24 "test/fbip.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) grown)))))
@@ -499,30 +467,30 @@ let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) grown)))))
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) src)))))
 
 # 26 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_vec (Lg_rt.str_int) grown) ^ (Lg_rt.str_string "/") ^ (Lg_rt.str_vec (Lg_rt.str_int) grown)))))))
+let () = (ignore ((let anf__29 = ((Lg_rt.str_vec (Lg_rt.str_int) grown) ^ (Lg_rt.str_string "/") ^ (Lg_rt.str_vec (Lg_rt.str_int) grown)) in (print_endline ((Lg_rt.str_string anf__29))))))
 let macc = (
 # 28 "test/fbip.lg"
-((let rec go__9 = (fun i__7 acc__8 -> (if (i__7 < 3) then (go__9 (i__7 + 1) (begin Lg_rt.mb_assoc acc__8 i__7 (i__7 * 10); acc__8 end)) else (Lg_rt.mb_freeze acc__8))) in (fun i__7 acc__8 -> go__9 i__7 (Lg_rt.mb_of_map acc__8))) 0 (Clj_core.Map.of_list [(0, 1)])) : (int, int) Clj_core.Map.t)
+((let rec go__9 = (fun i__7 acc__8 -> (if (i__7 < 3) then (let anf__30 = (i__7 + 1) in (let anf__31 = (i__7 * 10) in (go__9 anf__30 (begin Lg_rt.mb_assoc acc__8 i__7 anf__31; acc__8 end)))) else (Lg_rt.mb_freeze acc__8))) in (fun i__7 acc__8 -> go__9 i__7 (Lg_rt.mb_of_map acc__8))) 0 (Clj_core.Map.of_list [(0, 1)])) : (int, int) Clj_core.Map.t)
 
 # 29 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get macc 2))))))
+let () = (ignore ((let anf__32 = (Clj_core.Map.get macc 2) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__32))))))
 let sacc = (
 # 30 "test/fbip.lg"
-((let rec go__12 = (fun i__10 acc__11 -> (if (i__10 < 3) then (go__12 (i__10 + 1) (begin Lg_rt.sb_add acc__11 i__10; acc__11 end)) else (Lg_rt.sb_freeze acc__11))) in (fun i__10 acc__11 -> go__12 i__10 (Lg_rt.sb_of_set acc__11))) 0 (Clj_core.Set.of_list [9])) : int Clj_core.Set.t)
+((let rec go__12 = (fun i__10 acc__11 -> (if (i__10 < 3) then (let anf__33 = (i__10 + 1) in (go__12 anf__33 (begin Lg_rt.sb_add acc__11 i__10; acc__11 end))) else (Lg_rt.sb_freeze acc__11))) in (fun i__10 acc__11 -> go__12 i__10 (Lg_rt.sb_of_set acc__11))) 0 (Clj_core.Set.of_list [9])) : int Clj_core.Set.t)
 
 # 31 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_bool (Clj_core.Set.contains_ sacc 2))))))
+let () = (ignore ((let anf__34 = (Clj_core.Set.contains_ sacc 2) in (print_endline ((Lg_rt.str_bool anf__34))))))
 let bp = (
 # 33 "test/fbip.lg"
-((let rec go__15 = (fun i__13 acc__14 -> (if (i__13 < 3) then (go__15 (i__13 + 1) (begin Lg_rt.vb_push acc__14 i__13; Lg_rt.vb_push acc__14 9; acc__14 end)) else (Lg_rt.vb_freeze acc__14))) in (fun i__13 acc__14 -> go__15 i__13 (Lg_rt.vb_of_vec acc__14))) 0 (Clj_core.Vec.of_list [0])) : int Clj_core.Vec.t)
+((let rec go__15 = (fun i__13 acc__14 -> (if (i__13 < 3) then (let anf__35 = (i__13 + 1) in (go__15 anf__35 (begin Lg_rt.vb_push acc__14 i__13; Lg_rt.vb_push acc__14 9; acc__14 end))) else (Lg_rt.vb_freeze acc__14))) in (fun i__13 acc__14 -> go__15 i__13 (Lg_rt.vb_of_vec acc__14))) 0 (Clj_core.Vec.of_list [0])) : int Clj_core.Vec.t)
 
 # 34 "test/fbip.lg"
 let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) bp)))))
-let esc = 
+let esc = (
 # 36 "test/fbip.lg"
-((let rec go__18 = (fun i__16 acc__17 -> (fun cv0_9 -> ((if (i__16 < 3) then (fun cv0_7 -> ((go__18 (i__16 + 1) (Clj_core.Vec.conj acc__17 i__16)) cv0_7)) else (fun cv0_8 -> ((fun ___19 -> acc__17) cv0_8))) cv0_9))) in go__18) 0 (Clj_core.Vec.of_list [1]))
+((let rec go__18 = (fun i__16 acc__17 -> (if (i__16 < 3) then (let anf__36 = (i__16 + 1) in (go__18 anf__36 (Clj_core.Vec.conj acc__17 i__16))) else (fun ___19 -> acc__17))) in go__18) 0 (Clj_core.Vec.of_list [1])) : (int -> int Clj_core.Vec.t))
 
 # 37 "test/fbip.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (esc (Lg_rt.DInt 0)))))))
+let () = (ignore ((let anf__37 = (esc 0) in (print_endline ((Lg_rt.str_vec (Lg_rt.str_int) anf__37))))))
 end
 

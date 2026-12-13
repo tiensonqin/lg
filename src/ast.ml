@@ -68,8 +68,8 @@ and edesc =
     (* try body [with catch] [finally cleanup] *)
   | EOCamlCall of expr * oarg list
     (* direct OCaml library call: positional args plus `~lbl:e` / `~opt:e`
-       (optional params supplied by value emit as ~opt:v) in signature
-       order grouped positional-first *)
+       (optional params supplied by value emit as ~opt:v) in source
+       order *)
   | EOcamlGet of expr * string
     (* record label access on an opaque handle: `x/lbl r` -> `r.lbl` *)
 
@@ -89,6 +89,17 @@ and oarg =
 
 let binder_id = ref 0
 let fresh_binder name = incr binder_id; { bname = name; bid = !binder_id; bty = TUnit; bmode = Shared; bused = 0; blit = false }
+
+(* Syntactic values can be generalized and may remain inline as strict
+   operands. Conversions can fail or realize a sequence, so are computations. *)
+let rec is_value e =
+  match e.desc with
+  | EInt _ | EFloat _ | EBool _ | EChar _ | EStr _ | EKeyword _ | ESymbol _
+  | ENil | ELocal _ | EGlobal _ | EBuiltin _ | EFun _ | EOpt None -> true
+  | ETuple xs | EVecLit xs | EListLit xs | ESetLit xs -> List.for_all is_value xs
+  | EMapLit kvs -> List.for_all (fun (k, v) -> is_value k && is_value v) kvs
+  | EOpt (Some x) -> is_value x
+  | _ -> false
 
 let is_lit e =
   match e.desc with

@@ -1,0 +1,2 @@
+(defn consume [^(vec any) v] (count v))
+(consume [inc])

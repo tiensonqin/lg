@@ -1,0 +1,69 @@
+;; strict operand evaluation: exactly once, left-to-right, without forcing
+;; lazy or conditional computation
+(ns evaluation
+  (:require [ocaml.String :as ocaml-str]))
+
+(def events (atom []))
+(defn note [x] (do (swap! events (fn [xs] (conj xs x))) x))
+(defn reset-events [] (reset! events []))
+
+;; builtin predicate argument
+(def a (atom 0))
+(println (str (int? (swap! a inc)) " " @a))
+
+;; namespaced builtin argument
+(reset! a 0)
+(println (str (lg.str/subs "abc" (do (swap! a inc) 1)) " " @a))
+
+;; constantly's argument is strict at construction, not per invocation
+(reset! a 0)
+(def k0 (constantly (swap! a inc)))
+(println (str @a " " (k0 :x) " " (k0 :y) " " @a))
+
+;; collection literal elements run left-to-right
+(reset! a 0)
+(println [(swap! a inc) (swap! a inc)])
+
+;; computed callee before argument
+(reset-events)
+(println ((do (note :callee) (fn [x] x)) (do (note :arg) 7)))
+(println @events)
+
+;; builtin call operands run left-to-right
+(reset-events)
+(println (+ (do (note :left) 1) (do (note :right) 2)))
+(println @events)
+
+;; user call operands run left-to-right
+(defn add2 [x y] (+ x y))
+(reset-events)
+(println (add2 (do (note :first) 10) (do (note :second) 20)))
+(println @events)
+
+;; OCaml interop operands run left-to-right
+(reset-events)
+(println (ocaml-str/concat (do (note :separator) "-") (do (note :items) '("a" "b"))))
+(println @events)
+
+;; lazy-seq remains lazy until realized
+(reset! a 0)
+(def delayed (lazy-seq (do (swap! a inc) '(1 2))))
+(println @a)
+(println (str (doall delayed) " " @a))
+
+;; unselected conditional branches do not run
+(reset! a 0)
+(println (if false (do (swap! a inc) :then) :else))
+(println @a)
+
+(reset-events)
+(println (count {(note :k1) (note :v1) (note :k2) (note :v2)}))
+(println (count #{(note :s1) (note :s2)}))
+(println (nth (tuple (note :a) (note :b)) 0))
+(println @events)
+
+(reset! a 0)
+(println (< (swap! a inc) (swap! a inc) (swap! a inc)) @a)
+(println (and false (= 0 (swap! a inc))) (or true (= 0 (swap! a inc))) @a)
+(println (try (do (swap! a inc) (throw (exn "stop"))) (catch e (str @a)) (finally (swap! a inc))) @a)
+(exit 0)

@@ -2,8 +2,9 @@
 
 **lg** is a functional language inspired by OCaml and Clojure. It pairs
 Clojure's syntax and data structures with OCaml-style static typing and a
-three-layer memory model designed to make most programs allocation- and
-GC-free — without Rust-style lifetime annotations.
+three-mode escape analysis. The standard backend can fuse persistent
+updates into mutable builders. Stack placement requires OxCaml and depends
+on the generated code and workload.
 
 The compiler is written in OCaml and **emits OCaml source** (`.ml`), so lg
 programs ride on the existing OCaml ecosystem: `ocamlopt`/`ocamlc` for
@@ -75,7 +76,12 @@ unresolved), E2xx reader.
   built on [rrbvec](https://github.com/logseq/rrbvec).
 - **Hindley–Milner type inference** with optional `^T` annotations on
   bindings and `^{:sig ...}` metadata when you want to pin a contract
-  down. Unannotated code is fully inferred.
+  down. A polymorphic identity function preserves closures, variants,
+  vectors and lazy sequences across modules. Local values can be
+  polymorphic. Computed bindings obey the value restriction.
+- **Ordered evaluation.** Strict calls evaluate the callee first, then
+  each operand once from left to right. This order also applies to
+  collection literals and labeled OCaml arguments.
 - **Implicit modules.** Every `.lg` file is a module; the module name is
   derived from the path. An `(ns ...)` form is optional. Cross-file
   dependencies are declared with `(:require [ns :as alias])` and resolved
@@ -98,14 +104,14 @@ unresolved), E2xx reader.
   and a `Point?` predicate. `& rest` varargs on `fn`/`defn`.
 - **A confined `any` boundary.** Mixed-type literals and `^any` produce
   `dyn`-boxed values (`Lg_rt.dyn`, a closed variant — no `Obj.magic`).
-  `any` never leaks into surrounding inference (it unifies as a no-op);
+  A dynamic value constrains unresolved component types to `any`.
   `get`, `match`, and `:keys` destructuring do checked unboxing at the
   boundary (`option any` for possibly-missing keys — `if-let` unwraps).
-  A free type variable left unconstrained inside a collection argument
-  canonicalizes to `any` in the stored scheme — the emitted object
-  really holds `dyn` values there, and callers re-box to match.
-  `assoc`/`conj` on `any`-typed collections dispatch on the runtime
-  tag; `get-in`/`assoc-in`/`update-in`/`select-keys` convert dyn maps
+  Unresolved types used by printers, tag tests and collection dispatch
+  can require a dynamic representation. Callbacks and mutable cells
+  cannot cross that boundary.
+  Open `assoc`/`conj` parameters that remain unresolved use runtime
+  tag dispatch. `get-in`/`assoc-in`/`update-in`/`select-keys` convert dyn maps
   to the nested representation at that boundary only (the `DMap`
   payload is a flat `(dyn, dyn) Clj_core.Map.t` everywhere else).
 - **Hygienic `defmacro`.** Macros run at compile time on a form-level
@@ -137,12 +143,13 @@ unresolved), E2xx reader.
 - **Three-layer memory model — `Local` / `Owned` / `Shared`.**
   - `Local`: values that never escape their region — eligible for
     stack/region allocation (OxCaml `@local`).
-  - `Owned`: uniquely-referenced values — deterministic destruction and
-    FBIP-style reuse (OxCaml `unique` / Perceus).
+  - `Owned` marks candidates for reuse. Builder lowering separately
+    checks that no live alias can observe a mutation. The runtime still
+    uses garbage collection.
   - `Shared`: everything else — falls back to the ordinary OCaml GC heap.
   - An escape analysis pass infers the mode of every binding. On the
     vanilla OCaml backend modes are emitted as comments and surfaced by
-    `lg modes` (a per-binding report). The OxCaml backend lowers `Local`
+    `lg modes` (aggregate counts). The OxCaml backend lowers `Local`
     to real `@ local` parameters, `local_` binders, and `stack_`
     allocation sites, re-checked by the OxCaml typechecker; `Owned`'s
     `unique_` remains a comment (OxCaml 5.4 has no expression syntax for
@@ -172,11 +179,12 @@ unresolved), E2xx reader.
   accumulator when `acc` is provably threaded only through updates and
   bare results (the emitted value wraps the `let rec` in a converting
   lambda, so callers still pass and receive plain persistent colls).
-  ~2.2x on a 5M-iteration conj loop. Everything else stays persistent.
+  See [native allocation measurements](bench/ALLOC.md) for a comparison
+  with persistent updates and direct OCaml.
 - **OxCaml emit (`--backend=oxcaml`).** Verified end-to-end on an
-  OxCaml (flambda2, `ocaml-variants.5.4.0+ox`) switch — emit →
-  `ocamlfind ocamlopt` → run, 28/28 test programs green
-  (test/oxcaml_smoke.sh). Lowering, in three tiers: `(param @ local)`
+  OxCaml (flambda2, `ocaml-variants.5.4.0+ox`) switch in an earlier
+  release. Run `test/oxcaml_smoke.sh` on that switch to test the current
+  checkout. The backend emits `(param @ local)`
   on non-escaping params; `let x @ local` binders whose uses stay in
   borrow positions (strict consumers pick `Seq.*_local`/`Vec.*_local`
   twins by argument mode; lazy producers select their `_local` twins
@@ -196,8 +204,7 @@ unresolved), E2xx reader.
   `re-*` work through `Lg_node`'s lazy Node probes — browser bundles
   load fine and fail only if a Node-gated builtin is invoked.
 - **`--strict` mode.** Heterogeneous literals require an explicit
-  `^any`-family annotation — every `any` in a program is one the author
-  wrote down.
+  `^any`-family annotation.
 - **FFI (`ffi`, `extern-type`).** `(ffi f [:int] :int {:native "abs"})`
   binds a C symbol through ctypes (`:library` for a shared object);
   `{:ocaml "stub"}` emits a typed OCaml `external` for runtime stubs;
@@ -234,6 +241,7 @@ lg source (.lg)
   → reader          (forms: lists, vectors, maps, sets, literals, syntax-quote)
   → macro expansion (hygienic defmacro)
   → HM inference    (types; ^T annotations; TAny for heterogeneous literals)
+  → typed ANF       (ordered strict operands, scoped lazy bodies)
   → mode inference  (escape analysis → Local / Owned / Shared)
   → emit            (OCaml source: module per lg file, Clj_core.* calls,
                      embedded Lg_rt prelude, modes as comments)
@@ -245,7 +253,7 @@ lg source (.lg)
 ```
 lg check  <file.lg> [-I dir]   # parse + macro-expand + typecheck, no output
 lg emit   <file.lg> [-I dir]   # write the emitted .ml next to the source
-lg modes  <file.lg> [-I dir]   # print the Local/Owned/Shared mode report
+lg modes  <file.lg> [-I dir]   # count Local/Owned/Shared bindings
 lg lgi    <file.lg> [-I dir]   # regenerate the module's .lgi interface file
 lg build  <file.lg> [-I dir]   # emit + compile with ocamlfind (native, byte fallback)
 ```
@@ -256,10 +264,11 @@ requires `^any` on heterogeneous literals.
 `-I dir` adds an include directory used to resolve `:require`d modules.
 
 `lg build` is incremental on two levels: per-module OCaml units cache under
-`<exe-dir>/.lg-obj` keyed on source+dep content hashes, and a global
+`<exe-dir>/.lg-obj` keyed on unit name, source and dependency hashes, and a global
 content-addressed cache under `~/.lg/cache` shares compiled units and
-linked binaries across projects — a cold build with a warm cache is file
-copies only (~85ms for a typical module, ~30-90ms warm). Pass `--byte`
+linked binaries across projects. A cached executable is reused in place
+only when its contents match the selected artifact. Changing the output
+name or switching between bytecode and native builds is safe. Pass `--byte`
 for an ocamlc bytecode build — fastest on the dev loop (~50ms);
 native (ocamlopt) remains the default for shipped binaries.
 
@@ -300,9 +309,9 @@ the non-native OCaml backends reachable later.
 
 ```
 bin/        lg CLI entry point
-src/        compiler: syntax → reader → macro → infer → modes → emit
+src/        compiler: syntax → reader → macro → infer → ANF → modes → emit
 runtime/    Lg_rt prelude (printers/helpers) embedded into emitted files
-lib/        standard library in lg (test/ test framework, qc/ property tests)
+lib/        core.lg derived functions, test framework and property tests
 examples/   hello.lg+util.lg, features.lg, csv.lg, json.lg (ADT encoder),
             jsonp.lg (recursive-descent parser), stopwatch.lg (ffi),
             wfreq/ (multi-module CLI), impdemo/ (implicit params)
@@ -312,9 +321,13 @@ test/emit_matrix.py
             self-host matrix: every builtin x type combo `lg check`
             accepts must emit well-typed OCaml (CI enforces 0 FAILs)
 .github/    CI: opam 5.5.0 + clj-core/rrbvec pins + melange + node
-docs/       design contract, research report
+tools/      Lean proof verification and HM differential tests
+bench/      native benchmarks and allocation measurements
+docs/       specification, design contract and compiler plan
 ```
 
+The [compiler plan](docs/compiler-plan.md) tracks correctness work and
+verification. Use the [language reference](docs/spec.md) for current semantics.
 See [`docs/design.md`](docs/design.md) for the design contract and
 [`docs/research-report.html`](docs/research-report.html) for the ownership
 & locality research that motivates the memory model.

@@ -35,7 +35,7 @@ Special forms (v2): `def`, `defn`, `defmacro`, `fn`, `let`, `if`, `do`,
 `defrecord`, `match`, `case`, `extern-type`, `ffi`, and atom ops
 (`atom`, `deref`/`@`, `reset!`, `swap!`). There is deliberately no
 `loop`/`recur` (named `fn` self-recursion + native TCO covers it), no
-`set!` (atoms are the only mutable cell), and no `throw`/`try` (§9).
+`set!` (atoms are the only mutable cell), and exceptions use `throw` and `try` as described in the specification.
 
 ## 2. Implicit modules
 
@@ -56,19 +56,21 @@ Special forms (v2): `def`, `defn`, `defmacro`, `fn`, `let`, `if`, `do`,
 - Emitted reference: `alias/f` in lg becomes a cross-module call
   (`Alias.f`) in OCaml.
 
+Distinct global names that munge to the same OCaml identifier are an
+E100 error within a module. The compiler checks values and type names in
+separate namespaces. Locals get unique binder IDs.
+
 ## 3. Types: Hindley–Milner + annotations
 
-- Full HM inference over the program: `defn`/`fn` parameters, `let`
-  bindings, literals, returns. No annotation is ever required for
-  compilation.
-- **`^T` annotations** are optional assertions, not requirements:
-  `(defn f ^int [x] …)`, `(let [^string s …] …)`. An annotation that
-  contradicts inference is a compile error; one that specializes an
-  otherwise-polymorphic definition is honored.
-- **Rigid variables.** Type variables appearing in a declared signature
-  (`^{:sig (fn ['a -> 'a])}`) are rigid static types: they must not be
-  materialized as dynamic values for equality, callbacks, zero-argument
-  functions, options, collections, or host calls.
+- Inference generalizes functions and non-expansive values at top-level
+  and local binding sites. `Typ.generalize` excludes free variables of
+  surrounding schemes, including monomorphic captures and mutable cells.
+  The value restriction leaves computed bindings monomorphic.
+- Within a signature, named variables are shared and flexible. Inference
+  can specialize them. An incompatible annotation fails during checking.
+- `Infer.check_expr` resolves representation-sensitive uses before a
+  scheme is published. Printing an unresolved parameter needs a dynamic
+  tag. A function that only forwards that parameter remains polymorphic.
 - **Heterogeneous literals → `TAny`.** A literal collection mixing
   element types (`[1 "two" :three]`) cannot get a single element type.
   Instead of failing or erasing to `Obj.magic`, it is typed `TAny` and
@@ -116,12 +118,12 @@ Special forms (v2): `def`, `defn`, `defmacro`, `fn`, `let`, `if`, `do`,
 
 ## 5. Memory model and mode inference (v0)
 
-Three modes, inferred — never annotated:
+Modes are inferred after typed ANF. Top-level definitions can carry mode hints.
 
 | Mode | Meaning | ocaml backend | OxCaml backend |
 |------|---------|------------|------------------------|
 | `Local` | value does not escape its region | comment + report | real `@ local` params, `local_` binders, `stack_` allocations |
-| `Owned` | uniquely referenced, deterministic lifetime | comment + report | comment only — `unique_` has no expression syntax in OxCaml 5.4 |
+| `Owned` | single-owner candidate | comment + report | comment only — `unique_` has no expression syntax in OxCaml 5.4 |
 | `Shared` | everything else | ordinary GC heap | ordinary GC heap |
 
 v0 rules (escape analysis after inference, over the typed AST):
@@ -138,12 +140,11 @@ v0 rules (escape analysis after inference, over the typed AST):
 - Inference is intra-file in v0; cross-module calls conservatively assume
   arguments and results may escape.
 
-Reporting: `lg modes <file.lg>` prints every binding with its inferred
-mode and the reason it was assigned. On the vanilla OCaml backend the
-same information lands in the emitted `.ml` as comments (e.g.
-`(* mode: local *)`), so the inference is auditable without an OxCaml
-toolchain; on the OxCaml backend `Local` lowers to real mode annotations
-(§10) that the OxCaml typechecker re-verifies.
+`lg modes <file.lg>` reports aggregate counts and percentages.
+Ordinary OCaml emission includes mode comments. OxCaml rechecks
+the emitted local annotations. `Owned` alone does not guarantee
+deterministic destruction or permit mutation. Builder lowering
+checks the update chain separately.
 
 ## 6. Emission contract
 
@@ -168,13 +169,20 @@ Name mapping:
 `lg build` compiles the emitted file with
 `ocamlfind ocamlopt -package clj-core,rrbvec -linkpkg` (native; falls
 back to `ocamlc` for byte). `lg check` runs the front half only
-(read → expand → infer → modes) for fast error reporting.
+(read → expand → infer → typed ANF → modes) for fast error reporting.
+
+**Evaluation order.** `src/anf.ml` names computed strict operands with
+typed let bindings in source order before escape analysis. Each branch,
+function, handler and lazy body owns its bindings. A final update used
+once can stay in a recursive call or an update chain when later operands
+are values. This lets the backend recognize builder paths without
+reordering effects. The Lean model consumes the pre-normalization AST.
 
 **Incremental compile.** Native `lg build` emits one bare OCaml unit per
 lg module — `Lg_rt` once, then each module as `<ocaml_name>.ml` — under
-`<exe-dir>/.lg-obj`. A unit's stamp is `hash(emitted source + dependency
+`<exe-dir>/.lg-obj`. A unit's stamp is `hash(unit name + emitted source + dependency
 unit hashes)`, so a module rebuilds only when its own emitted code or a
-transitive dependency changed (comment-only edits are free), and the
+transitive dependency changed (source locations are part of the emitted code), and the
 runtime unit is compiled once per project. Cross-module references
 (`Test.f`) resolve to the dependency's `.cmi`; link order follows the
 topological module order. Units are ascription-annotated where a bare
@@ -184,9 +192,12 @@ single merged file into the `melange.emit` workspace.
 
 **Global object cache.** On top of per-project `.lg-obj`, every unit and
 the final link are content-addressed under `~/.lg/cache/<key>`:
-key = `hash(emitted source + dep unit hashes) + ocaml<comp> -version +
+key = `hash(unit name + emitted source + dep unit hashes) + ocaml<comp> -version +
 compiler mode`, and the link key additionally binds the package list and
-link flags. A cache hit copies `.cmi`/`.cmo|.cmx`/`.o`/`.ml` into
+link flags. When the keyed executable exists, compare its digest with
+that of the output before skipping the copy. An output directory can hold
+many executables and each output can alternate between bytecode and native
+builds. A cache hit copies `.cmi`/`.cmo|.cmx`/`.o`/`.ml` into
 `.lg-obj` (or the finished binary into place) and marks the unit fresh,
 so `lg_rt` and unchanged units never recompile across projects — a cold
 build with a warm cache is just file copies. Stores are atomic
@@ -287,10 +298,10 @@ structures — never hand-rolled collections, never vendored copies, never
   missing-key `update` (the 4-arg `(update m k f default)` inserts
   `default` instead of failing), `contains?` on a non-coll): those
   are bugs, not control flow, and they stay uncatchable from lg.
-- **Keep `dyn` confined.** `any` only enters via explicit `^any` and
-  mixed-type literals; it never propagates through unification, and
-  every use at the boundary is a checked unbox. `--strict` requires an
-  annotation even on heterogeneous literals (§10).
+- **Keep `dyn` confined.** Explicit annotations, heterogeneous data and
+  unresolved representation-sensitive uses can introduce `any`. The
+  compiler checks dynamic conversions recursively. `--strict` requires
+  an annotation for heterogeneous literals.
 
 ## 10. v2 shipped
 
@@ -319,8 +330,7 @@ All of docs/v2.md landed (detail lives there):
   param is the builder, self-calls mutate in place, results freeze, and
   the fn value is a wrapper lambda converting the caller's collection —
   invisible outside the fn. Requires the param's collection type to be
-  fully concrete (a `TVar` inside would emit dyn-keyed ops disagreeing
-  with the instantiated use site) and no escapes: closures capturing
+  fully concrete with no escapes: closures capturing
   the param, other-arg occurrences, scrutinee/condition uses all fall
   back to the persistent path. ~2.2x measured on a 5M conj loop.
 - **OxCaml emit** — `--backend=oxcaml` is verified end-to-end against a
@@ -369,7 +379,7 @@ All of docs/v2.md landed (detail lives there):
   transform (measured ~2.2x on a 5M lg conj loop); `unique_` would add
   nothing there.
 - **`--strict`** — heterogeneous literals require `^any`-family
-  annotation; every `any` in a program is one the author wrote.
+  annotation.
 - **Named `fn` self-recursion, `case`, `defrecord` (map-backed ctor +
   predicate), `map?`, `& rest` varargs, `cond`/`->`/`->>`** — covered
   by test/loopcase.lg et al. `(fn f [x] … (f …))` binds `f` to itself
@@ -403,16 +413,11 @@ global; `Map.to_list_local`/`Set.to_list_local` are the only twins).
   `TList`/`TVec`/`TSet`/`TMap` in both directions; the emitter realizes
   the conversion (`Seq.of_vec`/`of_list`/`of_set`/`of_map` and
   `Seq.to_list` + re-collection), element-wise when the element type
-  also crosses a boundary. Stored signature types govern cross-module
-  call boundaries: argument and result conversions use the callee's
-  declared scheme (free type variables appear as `dyn`), not the
-  call-site instantiation. At the def boundary the stored scheme itself
-  is canonicalized (`canon_free` in infer.ml): a free type variable
-  that survives unconstrained inside a collection argument is recorded
-  as `any`, because the emitter really does box that position into the
-  `dyn` representation (dyn-keyed/valued collections). Bare type
-  variables — the whole result type or a direct fn domain/codomain —
-  stay quantified (OCaml `'a` accepts boxed or unboxed args alike).
+  also crosses a boundary. The instantiated call signature preserves
+  explicit `any` slots, so each call uses just that signature to select
+  conversions. Polymorphic identity on a vector or lazy sequence does
+  not copy or traverse the collection. Function adapters are emitted
+  only when a parameter or result needs conversion.
 - **The `DMap` payload is a flat `(dyn, dyn) Clj_core.Map.t`
   everywhere** — literals, `assoc`/`conj`/`merge`, conversions, and
   builder freeze all produce flat maps. Only the `get-in`/`assoc-in`/
@@ -424,13 +429,13 @@ global; `Map.to_list_local`/`Set.to_list_local` are the only twins).
   meets a composite, every free variable the composite still exposes is
   bound to `any` — a dyn value promises nothing, so sibling positions
   sharing the variable cannot claim a concrete type the emitted object
-  does not have. Rigid `^T` vars are exempt.
-- **`assoc`/`conj`/`update`/`merge`/`select-keys` on `any`-typed or
-  open-coll (unresolved `TVar`) collections** work end to end: `assoc`
-  and `conj` dispatch on the `dyn` tag (`Lg_rt.dyn_assoc`/`dyn_conj` —
-  a vec index must be a `DInt`, a map entry a `(k, v)` tuple, boxed
-  tuples appear as pair-vecs inside `dyn`); map ops unwrap `any` args
-  via `as_map` and keep results as flat `(dyn, dyn)` maps.
+  does not have.
+- **Open collection updates.** If the destination of `assoc` or `conj`
+  is still unknown when a function is generalized, the compiler selects
+  runtime dispatch through `Lg_rt.dyn_assoc` or `Lg_rt.dyn_conj`. Direct
+  operations on an explicitly dynamic collection have their own contracts
+  in `test/gen_collmatrix.py`. The map operations `update`, `merge` and
+  `select-keys` can unwrap dynamic inputs through `as_map`.
 - **Map `conj` entries:** `(k, v)` tuples (fully typed — key/value unify
   element-wise), `[k v]` pairs from any seqable — vec, list, seq or
   `any` — destructured at runtime, or a whole map (`conj m m2` merges,
@@ -455,6 +460,16 @@ global; `Map.to_list_local`/`Set.to_list_local` are the only twins).
   enforced at compile time, not by convention. Fully-qualified
   `lg.str/join` also resolves. Emit munging is unchanged: the same
   `EBuiltin` node carries the name through.
+- **Shared primitive contracts.** `src/primitive.ml` defines signatures,
+  overloads and implementations for the non-regex string functions and
+  predicates. Inference checks direct calls and callback signatures.
+  Emission selects a typed implementation for both forms. A constant
+  predicate still takes an argument, so a side effect cannot disappear.
+- **Derived operations.** Dune embeds `lib/core.lg` alongside the runtime.
+  Its forms are parsed once. Inference instantiates each body in an
+  isolated library scope with argument hints, preserving concrete
+  collection types. Only the used functions appear in emitted programs.
+  Grouping prepends to each list and reverses each bucket once.
 - **Seqable builtins take any collection.** `zipmap`, `sort`, `concat`,
   `apply`, `into`, `mapv`-family unify on the *element* type via
   `with_coll`, and emit listifies with `as_list`.

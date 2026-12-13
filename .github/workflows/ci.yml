@@ -68,6 +68,9 @@ jobs:
       - name: Run test suite
         run: opam exec -- ./test.sh
 
+      - name: Check native benchmark results
+        run: opam exec -- bench/run_alloc.sh --quick
+
       - name: Emit matrix (infer-accepted programs must emit well-typed OCaml)
         run: opam exec -- python3 test/emit_matrix.py
 
@@ -102,3 +105,6 @@ jobs:
 
       - name: Verify generated Algorithm W proofs
         run: bash tools/verify-unify-lean.sh
+
+      - name: Compare compiler inference with Algorithm W
+        run: python3 tools/hm_diff.py

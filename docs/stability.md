@@ -1,5 +1,9 @@
 # lg core stability plan
 
+Historical v1 planning document. The [current specification](spec.md)
+and [compiler plan](compiler-plan.md) supersede the implementation status,
+test counts and proposed removals below.
+
 Working document: what it takes to call the lg v1 core "stable", what is
 frozen today, what needs one change first, and what stays experimental.
 Read alongside docs/design.md (the design contract) and docs/v2.md (the
@@ -104,7 +108,7 @@ silently dropped.
 | Meta | Class | Notes |
 |---|---|---|
 | `^T` on `let`/`fn`/`defn` binding or param | a | assertion — unifies with inferred type |
-| `^{:sig (fn [t …] r)}` / `^{:sig (fn [t …] -> r)}` on `def`/`defn` name | a | enforced; `'a` inside is rigid |
+| `^{:sig (fn [t …] r)}` / `^{:sig (fn [t …] -> r)}` on `def`/`defn` name | a | enforced, with shared flexible variables |
 | `^{:sig (fn [int -> int])}` | a | malformed sigs are compile errors with caret (no silent drop); the inside-vector arrow form stays rejected. |
 | `^(fn [t …] r)` bare type on defn arglist | a | honored — a `List` meta parses as a type and unifies against the fn. |
 | `^T` on `defn` name | a | non-`fn` `^T` annotates the return type (Clojure convention); `^(fn …)` annotates the whole fn. |
@@ -260,7 +264,7 @@ shipped in v2). Section 10 stays informative until OxCaml settles.
 
 1. Reader grammar — literals, delimiters, comments, `^`/`'`/`` ` ``/`~`/`@`/`#_`. ← reader.ml is the de facto grammar; write it down including the open items in §1.1.
 2. Forms and the `form`/`mval` data model — what macros see. ← syntax.ml.
-3. Types — `ty` table (typ.ml), type-expression grammar (`ty_of_form`), rigid vars, `TAny` no-op unification, occurs check.
+3. Types — `ty` table (typ.ml), type-expression grammar (`ty_of_form`), generalization, the value restriction, `TAny` sealing, occurs check.
 4. Special forms — per form: shape, typing rule, desugar/lower target, failure modes. ← §1.2 of this doc.
 5. Binding/destructuring — the `bind_pattern` matrix incl. `:keys/:strs/:as/:or`, `option` results, `any` unboxing.
 6. Builtin table — per builtin: arities, arg order, per-collection-kind dispatch, return type, missing-key/OOB/empty behavior. This is the largest normative table; generate it from `builtin_table` + `infer_special` + tests.
@@ -288,7 +292,7 @@ release:
 
 1. **Emitted-OCaml typecheck gate — DONE.** `test/emit_matrix.py`
    compiles every `lg check`-accepted builtin×type combo through OCaml
-   (386 cases, CI enforces 0 emit FAILs), and `test.sh` builds+runs
+   (401 cases, CI enforces 0 emit FAILs), and `test.sh` builds+runs
    every golden. The five verified instances (`=`/`not`/cmp on `any`,
    `take`/`drop` on set & string, `int`/`name` identity fallthrough,
    `Some`-pattern on `any`, builtin-as-value) are all fixed: `any` ops

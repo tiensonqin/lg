@@ -1,0 +1,2 @@
+(defvariant action (callback [f (fn [int] int)]))
+(def invalid ^any (callback inc))

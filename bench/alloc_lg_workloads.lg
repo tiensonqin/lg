@@ -1,0 +1,148 @@
+(ns alloc-lg-workloads)
+
+;; Workload definitions for bench/alloc_driver.ml. They are pure functions so
+;; the OCaml driver can measure typed lg code and handwritten OCaml in one
+;; process. Constants are deterministic; no wall-clock or random input enters
+;; the workloads.
+
+(defn id-vec ^(fn [(vec int)] (vec int)) [x] x)
+(defn id [x] x)
+(defn as-seq ^(fn [(seq int)] (seq int)) [xs] xs)
+
+(defn vec-id-direct ^(fn [(vec int) int] int) [v rounds]
+  (let [go (fn go [i acc]
+             (if (= i rounds) acc
+                 (let [w (id-vec v)
+                       idx (mod i (count w))]
+                   (go (+ i 1) (+ acc (count w) (nth w idx))))))]
+    (go 0 0)))
+
+(defn vec-id-generic ^(fn [(vec int) int] int) [v rounds]
+  (let [go (fn go [i acc]
+             (if (= i rounds) acc
+                 (let [w (id v)
+                       idx (mod i (count w))]
+                   (go (+ i 1) (+ acc (count w) (nth w idx))))))]
+    (go 0 0)))
+
+(defn seq-id-generic ^(fn [(vec int) int] int) [v rounds]
+  (let [sv (as-seq v)
+        go (fn go [i acc]
+             (if (= i rounds) acc
+                 (let [w (id sv)
+                       idx (mod i (count w))]
+                   (go (+ i 1) (+ acc (count w) (nth w idx))))))]
+    (go 0 0)))
+
+(defn fbip-chain ^(fn [int] int) [n]
+  (let [go (fn go [i ^(vec int) acc]
+             (if (= i n) acc (go (+ i 1) (conj acc i))))
+        v (go 0 [])]
+    (+ (count v) (nth v (- (count v) 1) 0))))
+
+(defn persistent-chain ^(fn [int] int) [n]
+  (let [go (fn go [^(vec int) acc]
+             (if (< (count acc) n)
+                 (go (conj acc (count acc)))
+                 acc))
+        v (go [])]
+    (+ (count v) (nth v (- (count v) 1) 0))))
+
+(defn nested-update-chain ^(fn [(map int (map int int)) int int] int) [m0 rounds buckets]
+  (let [go (fn go [i ^(map int (map int int)) m acc]
+             (if (= i rounds) (+ acc (count m))
+                 (let [bucket (mod i buckets)
+                       inner0 (if-let [x (get m bucket)] x {})
+                       inner (assoc inner0 i (+ i (mod i 7)))
+                       m2 (assoc m bucket inner)]
+                   (go (+ i 1) m2 (+ acc (count inner) (mod i 3))))))]
+    (go 0 m0 0)))
+
+(def graph-node-space 4096)
+(def graph-label-count 16)
+
+(defn graph-put-node
+  ^(fn [(tuple (map int int) (map int (vec int)) (map int (set int))) int int]
+      (tuple (map int int) (map int (vec int)) (map int (set int))))
+  [st id label]
+  (let [nodes (nth st 0)
+        edges (nth st 1)
+        labels (nth st 2)
+        old (get nodes id)
+        labels1 (if-let [oldlabel old]
+                    (if (= oldlabel label) labels
+                        (if-let [s (get labels oldlabel)]
+                            (assoc labels oldlabel (disj s id))
+                            labels))
+                    labels)
+        labels2 (assoc labels1 label
+                       (conj (if-let [s (get labels1 label)] s #{}) id))]
+    (tuple (assoc nodes id label) edges labels2)))
+
+(defn graph-add-edge
+  ^(fn [(tuple (map int int) (map int (vec int)) (map int (set int))) int int]
+      (tuple (map int int) (map int (vec int)) (map int (set int))))
+  [st src dst]
+  (let [nodes (nth st 0)
+        edges (nth st 1)
+        labels (nth st 2)
+        outs0 (if-let [v (get edges src)] v [])
+        edges2 (assoc edges src (conj outs0 dst))]
+    (tuple nodes edges2 labels)))
+
+(defn graph-step
+  ^(fn [(tuple (map int int) (map int (vec int)) (map int (set int))) int int]
+      (tuple (map int int) (map int (vec int)) (map int (set int))))
+  [st b j]
+  (let [id (mod (+ (* b 131) (* j 37)) graph-node-space)
+        label (mod (+ id (* 5 b) j) graph-label-count)
+        st1 (graph-put-node st id label)
+        dst (mod (+ id 1 (* 7 j)) graph-node-space)]
+    (if (= (mod j 3) 0) (graph-add-edge st1 id dst) st1)))
+
+(defn graph-query-scan
+  ^(fn [(tuple (map int int) (map int (vec int)) (map int (set int))) int] int)
+  [st rounds]
+  (let [labels (nth st 2)
+        edges (nth st 1)
+        go-round (fn go-round [r acc]
+             (if (= r rounds) acc
+                 (let [go-label (fn go-label [l acc2]
+                                  (if (= l graph-label-count) acc2
+                                      (let [sn (if-let [s (get labels l)] (count s) 0)
+                                            en (if-let [v (get edges (* l 97))] (count v) 0)]
+                                        (go-label (+ l 1) (+ acc2 sn (* 2 en) (mod (* l (+ r 1)) 5))))))]
+                       (go-round (+ r 1) (+ acc (go-label 0 0))))))]
+    (go-round 0 0)))
+
+(defn graph-run
+  ^(fn [(tuple (map int int) (map int (vec int)) (map int (set int))) int int] int)
+  [st0 batches batch-size]
+  (let [go-batch (fn go-batch [b st acc]
+             (if (= b batches) acc
+                 (let [go-op (fn go-op [j stx]
+                               (if (= j batch-size) stx
+                                   (go-op (+ j 1) (graph-step stx b j))))
+                       st2 (go-op 0 st)
+                       q (graph-query-scan st2 1)]
+                   (go-batch (+ b 1) st2 (+ acc q (count (nth st2 0)))))))]
+    (go-batch 0 st0 0)))
+
+(defn graph-index-updates
+  ^(fn [(tuple (map int int) (map int (vec int)) (map int (set int))) int] int)
+  [st0 rounds]
+  (let [go (fn go [i ^(tuple (map int int) (map int (vec int)) (map int (set int))) st acc]
+             (if (= i rounds) (+ acc (count (nth st 0)))
+                 (let [id (mod (* i 29) graph-node-space)
+                       nodes (nth st 0)
+                       labels (nth st 2)
+                       oldlabel (if-let [x (get nodes id)] x 0)
+                       newlabel (mod (+ oldlabel 1 (mod i 3)) graph-label-count)
+                       st2 (graph-put-node st id newlabel)
+                       sn (if-let [s (get labels newlabel)] (count s) 0)]
+                   (go (+ i 1) st2 (+ acc sn (mod id 5))))))]
+    (go 0 st0 0)))
+
+(defn empty-graph
+  ^(fn [] (tuple (map int int) (map int (vec int)) (map int (set int))))
+  [] (tuple {} {} {}))

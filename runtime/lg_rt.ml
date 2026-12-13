@@ -345,38 +345,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----

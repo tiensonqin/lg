@@ -1,0 +1,13 @@
+;; Derived functions resolve their own dependencies, even under shadowing.
+(defn inc [x] (+ x 100))
+(let [get (fn [x] x)]
+  (println (frequencies [1 1 2 1])))
+(println (group-by odd? (range 1 6)))
+(println (group-by identity "baba"))
+(println (doall (take 7 (interpose 0 (iterate (fn [x] (+ x 1)) 1)))))
+(println (doall (interpose 0 [])))
+(println ((comp inc dec) 3))
+(println ((juxt inc str) 3))
+(println ((partial + 5) 6))
+(println ((partial (fn [a b c] (+ a b c)) 1 2) 3))
+(println (count (req! (group-by (fn [x] 0) (range 0 10000)) 0)))

@@ -3,15 +3,21 @@
 # should_fail/*.lg must fail `lg check` (negative tests).
 set -u
 cd "$(dirname "$0")"
-# needs the 5.5.0 switch for clj_core/rrbvec when building emitted OCaml
-command -v opam >/dev/null 2>&1 && eval $(opam env --switch=5.5.0 --set-switch) >/dev/null 2>&1
+# Run under the selected toolchain, e.g. opam exec -- ./test.sh.
 LG=./_build/default/bin/lg.exe
 mkdir -p .test-bin .test-bin/qcfuzz.d
 fail=0
 # test/ executables are not in the root @default alias; build them plus
 # lg.exe — a binary left in _build by a different switch silently reads
 # the wrong cmi family (toolchain-bound format), so always refresh it.
-dune build bin/lg.exe test/roundtrip.exe 2>/dev/null || true
+dune build bin/lg.exe test/roundtrip.exe || exit 1
+
+if sh test/link_cache.sh "$LG"; then
+  echo "ok link-cache"
+else
+  echo "FAIL(link-cache)"
+  fail=1
+fi
 
 # ffi.lg links a C stub via LG_EXTRA_LINK (like a real OCaml-runtime binding)
 if [ -f test/ffi_stub.c ]; then
@@ -146,7 +152,7 @@ done
 
 # byte/native parity: the semantic core must produce byte-identical
 # output under ocamlc (--byte) and ocamlopt
-for name in core builtins destructure dyn hof match polydyn; do
+for name in core builtins destructure dyn hof match polydyn parametric primitives derived typed_boundaries evaluation; do
   src="test/$name.lg"; [ -e "$src" ] || continue
   if ! "$LG" build "$src" -I lib --byte -o ".test-bin/b_$name" >/dev/null 2>&1; then
     echo "FAIL(byte-build) $name"; fail=1; continue
@@ -161,6 +167,13 @@ for name in core builtins destructure dyn hof match polydyn; do
   fi
   echo "ok byte-$name"
 done
+
+if sh test/check_parametric.sh "$LG"; then
+  echo "ok parametric-interface"
+else
+  echo "FAIL(parametric-interface)"
+  fail=1
+fi
 
 # emit snapshots: test/$name.emit.ml is the checked-in `lg emit` output;
 # any codegen drift on those files fails the diff
@@ -340,8 +353,8 @@ else
   fail=1
 fi
 
-# compile-speed regression line (bench): a true cold compile (global
-# ~/.lg/cache wiped — opt out via LG_SKIP_NOCACHE=1), a cache-hit cold
+# compile-speed regression line (bench): a true cold compile (isolated
+# HOME — opt out via LG_SKIP_NOCACHE=1), a cache-hit cold
 # (no .lg-obj, cache warm), a two-module chain, and a no-op warm pass.
 # Thresholds guard the observed envelope (M-series: nocache ~0.3s,
 # cache-hit ~70ms, warm ~30ms); override via LG_BENCH_*_MS.
@@ -354,7 +367,8 @@ BDIR=.test-bin/bench
 rm -rf "$BDIR" && mkdir -p "$BDIR"
 
 if [ "${LG_SKIP_NOCACHE:-0}" != "1" ]; then
-  rm -rf "$HOME/.lg/cache"
+  export HOME="$PWD/$BDIR/home"
+  mkdir -p "$HOME"
   t0=$(now_ms)
   "$LG" build test/core.lg -I lib -o "$BDIR/core" >/dev/null 2>&1
   nc=$(( $(now_ms) - t0 ))

@@ -57,7 +57,7 @@
 (defn gen-string "Random string of the given length over qc-alpha." [n]
   (gen
     (fn [s]
-      (let [go (fn go [i s acc]
+      (let [go (fn go [i s ^string acc]
                  (if (= i 0) (tuple acc s)
                    (let [s2 (rng-next s)
                          c (nth qc-alpha (mod s2 (count qc-alpha)) "a")]
@@ -68,7 +68,7 @@
 (defn gen-vec "vec generator: element generator g, n elements." [g n]
   (gen
     (fn [s]
-      (let [go (fn go [i s acc]
+      (let [go (fn go [i s ^(vec a) acc]
                  (if (= i 0) (tuple acc s)
                    (let [r (sample g s)
                          v (nth r 0 ()) s2 (nth r 1 0)]
@@ -91,7 +91,7 @@
 (defn gen-map "map generator: key generator kg, value generator vg, n entries." [kg vg n]
   (gen
     (fn [s]
-      (let [go (fn go [i s acc]
+      (let [go (fn go [i s ^(map k v) acc]
                  (if (= i 0) (tuple acc s)
                    (let [rk (sample kg s)
                          k (nth rk 0 ()) s2 (nth rk 1 0)

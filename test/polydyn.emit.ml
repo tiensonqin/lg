@@ -347,38 +347,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----
@@ -440,133 +408,133 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 
 end
 module Polydyn = struct
-let m0 = 
+let m0 =
+# 2 "test/polydyn.lg"
+((let rec go__3 = (fun i__1 acc__2 -> (if (i__1 < 2) then (let anf__35 = (i__1 + 1) in (go__3 anf__35 (begin Lg_rt.mb_assoc acc__2 (Lg_rt.DInt i__1) (Lg_rt.DInt 9); acc__2 end))) else (Lg_rt.mb_freeze acc__2))) in (fun i__1 acc__2 -> go__3 i__1 (Lg_rt.mb_of_map acc__2))) 0 (Clj_core.Map.of_list []))
+
+# 3 "test/polydyn.lg"
+let () = (ignore ((let anf__36 = (Clj_core.Map.get m0 (Lg_rt.DInt 1)) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__36))))))
+
 # 4 "test/polydyn.lg"
-((let rec go__3 = (fun i__1 acc__2 -> (if (i__1 < 2) then (go__3 (i__1 + 1) (Clj_core.Map.assoc acc__2 (Lg_rt.DInt i__1) (Lg_rt.DInt 9))) else acc__2)) in go__3) 0 (Clj_core.Map.of_list []))
-
-# 5 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get m0 (Lg_rt.DInt 1)))))))
-
-# 6 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_dyn (Clj_core.Map.get_or (Lg_rt.DStr "none") m0 (Lg_rt.DInt 5)))))))
-let put = 
-# 9 "test/polydyn.lg"
+let () = (ignore ((let anf__37 = (Clj_core.Map.get_or (Lg_rt.DStr "none") m0 (Lg_rt.DInt 5)) in (print_endline ((Lg_rt.str_dyn anf__37))))))
+let put =
+# 7 "test/polydyn.lg"
 (let rec put__7 = (fun m__4 k__5 v__6 -> (Lg_rt.dyn_assoc m__4 k__5 v__6)) in put__7)
-let a = 
-# 10 "test/polydyn.lg"
-(Clj_core.Map.of_list (List.map (fun (k, v) -> (k, v)) (Clj_core.Map.to_list (Lg_rt.as_map (put (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m k v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list []))))) (Lg_rt.DKw (Clj_core.Keyword.keyword "x")) (Lg_rt.DInt 1))))))
-let b = 
-# 11 "test/polydyn.lg"
-(Clj_core.Map.of_list (List.map (fun (k, v) -> (k, v)) (Clj_core.Map.to_list (Lg_rt.as_map (put (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m k v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list []))))) (Lg_rt.DStr "s") (Lg_rt.DBool true))))))
+let a =
+# 8 "test/polydyn.lg"
+(put (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m k v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list []))))) (Lg_rt.DKw (Clj_core.Keyword.keyword "x")) (Lg_rt.DInt 1))
+let b =
+# 9 "test/polydyn.lg"
+(put (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m k v) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list []))))) (Lg_rt.DStr "s") (Lg_rt.DBool true))
 
-# 12 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get a (Lg_rt.DKw (Clj_core.Keyword.keyword "x")))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get b (Lg_rt.DStr "s")))))))))
-let getx = 
-# 15 "test/polydyn.lg"
+# 10 "test/polydyn.lg"
+let () = (ignore ((let anf__40 = (let anf__38 = (Clj_core.Map.get (Lg_rt.as_map a) (Lg_rt.DKw (Clj_core.Keyword.keyword "x"))) in (let anf__39 = (Clj_core.Map.get (Lg_rt.as_map b) (Lg_rt.DStr "s")) in ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__38) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) anf__39)))) in (print_endline ((Lg_rt.str_string anf__40))))))
+let getx =
+# 13 "test/polydyn.lg"
 (let rec getx__9 = (fun m__8 -> (Clj_core.Map.get_or 0 m__8 (Clj_core.Keyword.keyword "x"))) in getx__9)
 
-# 16 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (getx (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 7)])))))))
+# 14 "test/polydyn.lg"
+let () = (ignore ((let anf__41 = (getx (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 7)])) in (print_endline ((Lg_rt.str_int anf__41))))))
 
-# 17 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (getx (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "y"), 7)])))))))
+# 15 "test/polydyn.lg"
+let () = (ignore ((let anf__42 = (getx (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "y"), 7)])) in (print_endline ((Lg_rt.str_int anf__42))))))
 
-# 20 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get a (Lg_rt.DKw (Clj_core.Keyword.keyword "x")))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get a (Lg_rt.DKw (Clj_core.Keyword.keyword "missing"))))))))))
-let inn = 
-# 23 "test/polydyn.lg"
+# 18 "test/polydyn.lg"
+let () = (ignore ((let anf__45 = (let anf__43 = (Clj_core.Map.get (Lg_rt.as_map a) (Lg_rt.DKw (Clj_core.Keyword.keyword "x"))) in (let anf__44 = (Clj_core.Map.get (Lg_rt.as_map a) (Lg_rt.DKw (Clj_core.Keyword.keyword "missing"))) in ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__43) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) anf__44)))) in (print_endline ((Lg_rt.str_string anf__45))))))
+let inn =
+# 21 "test/polydyn.lg"
 (let rec inn__11 = (fun m__10 -> (match Clj_core.Map.get_in (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (match v with Lg_rt.DMap m -> Clj_core.Map.Nest (Lg_rt.nest_of_flat m) | d -> Clj_core.Map.Leaf d)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq m__10))) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b")]))) with Some n -> (match n with Clj_core.Map.Leaf d -> Some d | Clj_core.Map.Nest s -> Some (Lg_rt.DMap (Lg_rt.flat_of_nest s))) | None -> None)) in inn__11)
 
-# 24 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) (inn (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v)))))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 1)]))]))))))))))
+# 22 "test/polydyn.lg"
+let () = (ignore ((let anf__46 = (inn (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v)))))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 1)]))]))))) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__46))))))
 
-# 25 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_dyn (match Clj_core.Map.get_in (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Clj_core.Map.Nest (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Clj_core.Map.Nest (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Clj_core.Map.Leaf (Lg_rt.DInt v))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v))))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v))))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "c"), 2)]))]))])))) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b"); (Clj_core.Keyword.keyword "c")]))) with Some n -> (match n with Clj_core.Map.Leaf d -> d | Clj_core.Map.Nest s -> Lg_rt.DMap (Lg_rt.flat_of_nest s)) | None -> (Lg_rt.DInt 0)))))))
-let deepput = 
-# 26 "test/polydyn.lg"
+# 23 "test/polydyn.lg"
+let () = (ignore ((let anf__47 = (match Clj_core.Map.get_in (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Clj_core.Map.Nest (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Clj_core.Map.Nest (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Clj_core.Map.Leaf (Lg_rt.DInt v))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v))))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v))))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "c"), 2)]))]))])))) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b"); (Clj_core.Keyword.keyword "c")]))) with Some n -> (match n with Clj_core.Map.Leaf d -> d | Clj_core.Map.Nest s -> Lg_rt.DMap (Lg_rt.flat_of_nest s)) | None -> (Lg_rt.DInt 0)) in (print_endline ((Lg_rt.str_dyn anf__47))))))
+let deepput =
+# 24 "test/polydyn.lg"
 (let rec deepput__13 = (fun m__12 -> (Lg_rt.dyn_map_of_nest_map (Clj_core.Map.assoc_in (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (match v with Lg_rt.DMap m -> Clj_core.Map.Nest (Lg_rt.nest_of_flat m) | d -> Clj_core.Map.Leaf d)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq m__12))) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b")]))) (Clj_core.Map.Leaf (Lg_rt.DInt 9))))) in deepput__13)
 
-# 27 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get (deepput (Clj_core.Map.of_list [])) (Clj_core.Keyword.keyword "a")))))))))
-let bump = 
-# 28 "test/polydyn.lg"
+# 25 "test/polydyn.lg"
+let () = (ignore ((let anf__50 = (let anf__49 = (let anf__48 = (deepput (Clj_core.Map.of_list [])) in (Clj_core.Map.get anf__48 (Clj_core.Keyword.keyword "a"))) in ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__49))) in (print_endline ((Lg_rt.str_string anf__50))))))
+let bump =
+# 26 "test/polydyn.lg"
 (let rec bump__15 = (fun m__14 -> (let um__ = (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (match v with Lg_rt.DMap m -> Clj_core.Map.Nest (Lg_rt.nest_of_flat m) | d -> Clj_core.Map.Leaf d)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq m__14))) and uks__ = (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a")]))) in Lg_rt.dyn_map_of_nest_map (Clj_core.Map.assoc_in um__ uks__ (Clj_core.Map.Leaf (match Clj_core.Map.get_in um__ uks__ with Some (Clj_core.Map.Leaf d) -> (match d with uv__ -> (Lg_rt.DInt ((fun x__16 -> (x__16 + 1)) (Lg_rt.as_int uv__)))) | Some (Clj_core.Map.Nest s) -> (match Lg_rt.DMap (Lg_rt.flat_of_nest s) with uv__ -> (Lg_rt.DInt ((fun x__16 -> (x__16 + 1)) (Lg_rt.as_int uv__)))) | None -> (match failwith "update-in: missing key" with uv__ -> (Lg_rt.DInt ((fun x__16 -> (x__16 + 1)) (Lg_rt.as_int uv__))))))))) in bump__15)
 
-# 29 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) (Clj_core.Map.get (bump (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) (Clj_core.Keyword.keyword "a")))))))
+# 27 "test/polydyn.lg"
+let () = (ignore ((let anf__52 = (let anf__51 = (bump (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (Clj_core.Map.get anf__51 (Clj_core.Keyword.keyword "a"))) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__52))))))
+
+# 30 "test/polydyn.lg"
+let () = (ignore ((let anf__54 = (let anf__53 = (Clj_core.Map.select_keys (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]) (List.map (fun __k -> __k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "c")])))) in ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) anf__53))) in (print_endline ((Lg_rt.str_string anf__54))))))
+
+# 31 "test/polydyn.lg"
+let () = (ignore ((let anf__56 = (let anf__55 = (Clj_core.Map.merge (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "a"), 5)])) in (Clj_core.Map.get anf__55 (Clj_core.Keyword.keyword "a"))) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__56))))))
 
 # 32 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.select_keys (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]) (List.map (fun __k -> __k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "c")])))))))))))
+let () = (ignore ((let anf__58 = (let anf__57 = (let mb__1 = (Lg_rt.mb_of_list []) in Lg_rt.mb_assoc mb__1 (fst ((Clj_core.Keyword.keyword "k"), 1)) (snd ((Clj_core.Keyword.keyword "k"), 1)); Lg_rt.mb_freeze mb__1) in (Clj_core.Map.get anf__57 (Clj_core.Keyword.keyword "k"))) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__58))))))
 
-# 33 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get (Clj_core.Map.merge (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "a"), 5)])) (Clj_core.Keyword.keyword "a")))))))
+# 35 "test/polydyn.lg"
+let () = (ignore ((let anf__60 = (let (* @local *) anf__59 = (List.fold_left Clj_core.Vec.conj (Clj_core.Vec.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)])))) in (Clj_core.Vec.count anf__59)) in (print_endline ((Lg_rt.str_int anf__60))))))
 
-# 34 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_int) (Clj_core.Map.get (let mb__1 = (Lg_rt.mb_of_list []) in Lg_rt.mb_assoc mb__1 (fst ((Clj_core.Keyword.keyword "k"), 1)) (snd ((Clj_core.Keyword.keyword "k"), 1)); Lg_rt.mb_freeze mb__1) (Clj_core.Keyword.keyword "k")))))))
+# 36 "test/polydyn.lg"
+let () = (ignore ((let anf__61 = ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))) in (print_endline ((Lg_rt.str_string anf__61))))))
 
 # 37 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (Clj_core.Vec.count (List.fold_left Clj_core.Vec.conj (Clj_core.Vec.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]))))))))))
-
+let () = (ignore ((let d1__17 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (let d2__18 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in
 # 38 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))))))
+(let anf__63 = (let anf__62 = (Lg_rt.dyn_eq d1__17 d2__18) in ((Lg_rt.str_bool anf__62))) in (print_endline ((Lg_rt.str_string anf__63))))))))
 
 # 39 "test/polydyn.lg"
-let () = (ignore ((let d1__17 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (let d2__18 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in 
-# 40 "test/polydyn.lg"
-(print_endline ((Lg_rt.str_string ((Lg_rt.str_bool (Lg_rt.dyn_eq d1__17 d2__18))))))))))
+let () = (ignore ((let anf__65 = (let anf__64 = (List.of_seq (Clj_core.Map.vals (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]))) in (let rc__2 = anf__64 in List.fold_left ( + ) 0 rc__2)) in (print_endline ((Lg_rt.str_int anf__65))))))
 
-# 41 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (let rc__2 = (List.of_seq (Clj_core.Map.vals (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]))) in List.fold_left ( + ) 0 rc__2))))))
+# 43 "test/polydyn.lg"
+let () = (ignore ((let m__19 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (let anf__67 = (let anf__66 = (Clj_core.Map.assoc (Lg_rt.as_map m__19) (Lg_rt.DKw (Clj_core.Keyword.keyword "a")) (match Clj_core.Map.get (Lg_rt.as_map m__19) (Lg_rt.DKw (Clj_core.Keyword.keyword "a")) with Some uv__ -> (Lg_rt.DInt ((fun x__20 -> (x__20 + 1)) (Lg_rt.as_int uv__))) | None -> failwith "update: missing key")) in ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) anf__66))) in (print_endline ((Lg_rt.str_string anf__67)))))))
+
+# 44 "test/polydyn.lg"
+let () = (ignore ((let m__21 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (let anf__69 = (let anf__68 = (Lg_rt.flat_merge (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, v)) (Clj_core.Map.to_list (Lg_rt.as_map m__21)))) [(Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.DKw k), (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2)]))))]) in ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) anf__68))) in (print_endline ((Lg_rt.str_string anf__69)))))))
 
 # 45 "test/polydyn.lg"
-let () = (ignore ((let m__19 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) (Clj_core.Map.assoc (Lg_rt.as_map m__19) (Lg_rt.DKw (Clj_core.Keyword.keyword "a")) (match Clj_core.Map.get (Lg_rt.as_map m__19) (Lg_rt.DKw (Clj_core.Keyword.keyword "a")) with Some uv__ -> (Lg_rt.DInt ((fun x__20 -> (x__20 + 1)) (Lg_rt.as_int uv__))) | None -> failwith "update: missing key"))))))))))
-
+let () = (ignore ((let m__22 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]))))) in (let anf__71 = (let anf__70 = (Lg_rt.flat_of_nest (Clj_core.Map.select_keys (match m__22 with Lg_rt.DMap m -> Lg_rt.nest_of_flat m | _ -> Clj_core.Map.of_list []) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a")]))))) in ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) anf__70))) in (print_endline ((Lg_rt.str_string anf__71)))))))
+let asv =
 # 46 "test/polydyn.lg"
-let () = (ignore ((let m__21 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) (Lg_rt.flat_merge (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, v)) (Clj_core.Map.to_list (Lg_rt.as_map m__21)))) [(Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.DKw k), (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2)]))))])))))))))
-
-# 47 "test/polydyn.lg"
-let () = (ignore ((let m__22 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2)]))))) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) (Lg_rt.flat_of_nest (Clj_core.Map.select_keys (match m__22 with Lg_rt.DMap m -> Lg_rt.nest_of_flat m | _ -> Clj_core.Map.of_list []) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a")])))))))))))))
-let asv = 
-# 48 "test/polydyn.lg"
 (let rec asv__26 = (fun c__23 i__24 x__25 -> (Lg_rt.dyn_assoc c__23 i__24 x__25)) in asv__26)
 
+# 47 "test/polydyn.lg"
+let () = (ignore ((let anf__73 = (let anf__72 = (asv (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "q"), 1)]))))) (Lg_rt.DKw (Clj_core.Keyword.keyword "q")) (Lg_rt.DInt 9)) in ((Lg_rt.str_dyn anf__72))) in (print_endline ((Lg_rt.str_string anf__73))))))
+
+# 48 "test/polydyn.lg"
+let () = (ignore ((let anf__76 = (let anf__75 = (let anf__74 = (asv (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [1; 2]))) (Lg_rt.DInt 0) (Lg_rt.DInt 7)) in (List.nth (Lg_rt.dyn_to_list anf__74) 0)) in ((Lg_rt.str_dyn anf__75))) in (print_endline ((Lg_rt.str_string anf__76))))))
+
 # 49 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.as_kw k), (Lg_rt.as_int v))) (Clj_core.Map.to_list (Lg_rt.as_map (asv (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "q"), 1)]))))) (Lg_rt.DKw (Clj_core.Keyword.keyword "q")) (Lg_rt.DInt 9)))))))))))))
+let () = (ignore ((let m__27 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (let anf__78 = (let anf__77 = (Lg_rt.dyn_map_of_nest_map (Clj_core.Map.assoc_in (match m__27 with Lg_rt.DMap m -> Lg_rt.nest_of_flat m | _ -> Clj_core.Map.of_list []) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b")]))) (Clj_core.Map.Leaf (Lg_rt.DInt 3)))) in ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) anf__77))) in (print_endline ((Lg_rt.str_string anf__78)))))))
 
 # 50 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_int (Clj_core.Vec.nth (Clj_core.Vec.map (fun x -> (Lg_rt.as_int x)) (Lg_rt.as_vec (asv (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [1; 2]))) (Lg_rt.DInt 0) (Lg_rt.DInt 7)))) 0))))))))
+let () = (ignore ((let m__28 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v))))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 1)]))]))))) in (let anf__80 = (let anf__79 = (match Clj_core.Map.get_in (match m__28 with Lg_rt.DMap m -> Lg_rt.nest_of_flat m | _ -> Clj_core.Map.of_list []) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b")]))) with Some n -> (match n with Clj_core.Map.Leaf d -> Some d | Clj_core.Map.Nest s -> Some (Lg_rt.DMap (Lg_rt.flat_of_nest s))) | None -> None) in ((Lg_rt.str_opt (Lg_rt.str_dyn) anf__79))) in (print_endline ((Lg_rt.str_string anf__80)))))))
 
-# 51 "test/polydyn.lg"
-let () = (ignore ((let m__27 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_dyn) (Lg_rt.dyn_map_of_nest_map (Clj_core.Map.assoc_in (match m__27 with Lg_rt.DMap m -> Lg_rt.nest_of_flat m | _ -> Clj_core.Map.of_list []) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b")]))) (Clj_core.Map.Leaf (Lg_rt.DInt 3))))))))))))
+# 53 "test/polydyn.lg"
+let () = (ignore ((let anf__82 = (let anf__81 = (let mb__3 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (match (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "b")); (Lg_rt.DInt 2)])) with [k; v] -> Lg_rt.mb_assoc mb__3 (Lg_rt.as_kw k) (Lg_rt.as_int v) | _ -> failwith "conj: map entry must be [k v]"); Lg_rt.mb_freeze mb__3) in ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) anf__81))) in (print_endline ((Lg_rt.str_string anf__82))))))
 
-# 52 "test/polydyn.lg"
-let () = (ignore ((let m__28 = (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DMap (List.fold_left (fun m (k, v) -> Clj_core.Map.assoc m (Lg_rt.DKw k) (Lg_rt.DInt v)) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq v))))) (Clj_core.Map.of_list []) (List.of_seq (Clj_core.Map.seq (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 1)]))]))))) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (match Clj_core.Map.get_in (match m__28 with Lg_rt.DMap m -> Lg_rt.nest_of_flat m | _ -> Clj_core.Map.of_list []) (List.map (fun k -> Lg_rt.DKw k) (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Clj_core.Keyword.keyword "a"); (Clj_core.Keyword.keyword "b")]))) with Some n -> (match n with Clj_core.Map.Leaf d -> Some d | Clj_core.Map.Nest s -> Some (Lg_rt.DMap (Lg_rt.flat_of_nest s))) | None -> None)))))))))
+# 54 "test/polydyn.lg"
+let () = (ignore ((let anf__84 = (let anf__83 = (let mb__4 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in Lg_rt.mb_assoc mb__4 (fst ((Clj_core.Keyword.keyword "b"), 2)) (snd ((Clj_core.Keyword.keyword "b"), 2)); Lg_rt.mb_assoc mb__4 (fst ((Clj_core.Keyword.keyword "c"), 3)) (snd ((Clj_core.Keyword.keyword "c"), 3)); Lg_rt.mb_freeze mb__4) in ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) anf__83))) in (print_endline ((Lg_rt.str_string anf__84))))))
 
 # 55 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (let mb__3 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (match (Clj_core.Vec.to_list (Clj_core.Vec.of_list [(Lg_rt.DKw (Clj_core.Keyword.keyword "b")); (Lg_rt.DInt 2)])) with [k; v] -> Lg_rt.mb_assoc mb__3 (Lg_rt.as_kw k) (Lg_rt.as_int v) | _ -> failwith "conj: map entry must be [k v]"); Lg_rt.mb_freeze mb__3))))))))
+let () = (ignore ((let anf__86 = (let anf__85 = (let mb__5 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in Lg_rt.mb_extend_map mb__5 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]); Lg_rt.mb_freeze mb__5) in ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) anf__85))) in (print_endline ((Lg_rt.str_string anf__86))))))
 
 # 56 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (let mb__4 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in Lg_rt.mb_assoc mb__4 (fst ((Clj_core.Keyword.keyword "b"), 2)) (snd ((Clj_core.Keyword.keyword "b"), 2)); Lg_rt.mb_assoc mb__4 (fst ((Clj_core.Keyword.keyword "c"), 3)) (snd ((Clj_core.Keyword.keyword "c"), 3)); Lg_rt.mb_freeze mb__4))))))))
-
-# 57 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_kw) (Lg_rt.str_int) (let mb__5 = (Lg_rt.mb_of_list [((Clj_core.Keyword.keyword "a"), 1)]) in Lg_rt.mb_extend_map mb__5 (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)]); Lg_rt.mb_freeze mb__5))))))))
-
-# 58 "test/polydyn.lg"
-let () = (ignore ((let p__29 = (let (t0, t1) = ((Clj_core.Keyword.keyword "z"), 9) in Lg_rt.DVec (Clj_core.Vec.of_list [(Lg_rt.DKw t0); (Lg_rt.DInt t1)])) in (print_endline ((Lg_rt.str_string ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) (let mb__6 = (Lg_rt.mb_of_list []) in (match Lg_rt.dyn_to_list p__29 with [k; v] -> Lg_rt.mb_assoc mb__6 k v | _ -> failwith "conj: map entry must be [k v]"); Lg_rt.mb_freeze mb__6)))))))))
-let getk = 
-# 63 "test/polydyn.lg"
+let () = (ignore ((let p__29 = (let (t0, t1) = ((Clj_core.Keyword.keyword "z"), 9) in Lg_rt.DVec (Clj_core.Vec.of_list [(Lg_rt.DKw t0); (Lg_rt.DInt t1)])) in (let anf__88 = (let anf__87 = (let mb__6 = (Lg_rt.mb_of_list []) in (match Lg_rt.dyn_to_list p__29 with [k; v] -> Lg_rt.mb_assoc mb__6 k v | _ -> failwith "conj: map entry must be [k v]"); Lg_rt.mb_freeze mb__6) in ((Lg_rt.str_map (Lg_rt.str_dyn) (Lg_rt.str_dyn) anf__87))) in (print_endline ((Lg_rt.str_string anf__88)))))))
+let getk =
+# 59 "test/polydyn.lg"
 (let rec getk__32 = (fun m__30 k__31 -> (Clj_core.Map.get m__30 k__31)) in getk__32)
 
-# 64 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (getk (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.DKw k), (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)])))) (Lg_rt.DKw (Clj_core.Keyword.keyword "a")))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) (getk (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.DInt k), (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [(1, 10)])))) (Lg_rt.DInt 1)))))))))
-let getkv = 
-# 66 "test/polydyn.lg"
+# 60 "test/polydyn.lg"
+let () = (ignore ((let anf__91 = (let anf__89 = (getk (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) (Clj_core.Keyword.keyword "a")) in (let anf__90 = (getk (Clj_core.Map.of_list [(1, 10)]) 1) in ((Lg_rt.str_opt (Lg_rt.str_int) anf__89) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_int) anf__90)))) in (print_endline ((Lg_rt.str_string anf__91))))))
+let getkv =
+# 62 "test/polydyn.lg"
 (fun m__33 k__34 -> (Clj_core.Map.get m__33 k__34))
-let getka = 
-# 67 "test/polydyn.lg"
+let getka =
+# 63 "test/polydyn.lg"
 getk
 
-# 68 "test/polydyn.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string ((Lg_rt.str_opt (Lg_rt.str_dyn) (getkv (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.DKw k), (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "q"), 3)])))) (Lg_rt.DKw (Clj_core.Keyword.keyword "q")))) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_dyn) (getka (Clj_core.Map.of_list (List.map (fun (k, v) -> ((Lg_rt.DInt k), (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [(2, 20)])))) (Lg_rt.DInt 2)))))))))
+# 64 "test/polydyn.lg"
+let () = (ignore ((let anf__94 = (let anf__92 = (getkv (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "q"), 3)]) (Clj_core.Keyword.keyword "q")) in (let anf__93 = (getka (Clj_core.Map.of_list [(2, 20)]) 2) in ((Lg_rt.str_opt (Lg_rt.str_int) anf__92) ^ (Lg_rt.str_string " ") ^ (Lg_rt.str_opt (Lg_rt.str_int) anf__93)))) in (print_endline ((Lg_rt.str_string anf__94))))))
 end
 

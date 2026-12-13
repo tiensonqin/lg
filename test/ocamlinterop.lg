@@ -74,3 +74,9 @@
 (def rs2 (std/ref "hi"))
 (println (std/contents rs2))
 (println (mapv (fn [x] (+ x 1)) (olist/map std/contents (olist/map std/ref '(1 2 3)))))
+
+;; Interleaved labels keep the evaluation order written by the caller.
+(def label-order (atom 0))
+(println (str/starts_with :prefix (do (reset! label-order 1) "a")
+                          (do (swap! label-order inc) "abc")))
+(println @label-order)

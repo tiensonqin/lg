@@ -1,0 +1,2 @@
+(defn consume [^any x] x)
+(consume (fn [x] x))

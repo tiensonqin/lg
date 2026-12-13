@@ -63,6 +63,11 @@ OCaml unit in dependency order. `-I dir` adds include roots. A
 reference `alias/f` emits a cross-module call `Alias.f`.
 `ocaml.*` requires (OCaml libraries) are covered in §9.
 
+**Name resolution.** Distinct globals that lower to one OCaml identifier
+in a module are rejected with E100. For example, `foo-bar` and `foo_bar`
+both lower to `foo_bar`. Local bindings have unique identities and may shadow
+one another.
+
 **Export surface.** Top-level defs are public unless a `.lgi`
 sidecar limits them: an `.lgi` lists exported names; `(private n)`
 hides one explicitly. `lg lgi` regenerates the sidecar while
@@ -153,11 +158,22 @@ above).
 
 ## 4. Type system
 
-**Inference.** Full Hindley–Milner over `defn`/`fn` parameters,
-`let` bindings, literals, returns — no annotation is ever
-required. `^T` is an assertion: it must agree with inference
-(mismatch → E101) but may specialize an otherwise-polymorphic
-definition.
+**Derived functions.** The compiler embeds [core.lg](../lib/core.lg) and
+specializes its definitions using the ordinary lg inferencer. This covers
+`comp`, `juxt`, `interpose`, `frequencies`, `group-by`, and `partial` with
+one fixed argument. Other prefix lengths use the variadic primitive.
+Library bodies resolve in their own scope. A caller can bind `inc` without
+changing how `frequencies` counts occurrences. Grouping evaluates the key
+function in input order and preserves that order within each group.
+
+**Inference.** The compiler infers Hindley–Milner types with a value
+restriction. Parameters and recursive references are monomorphic within
+the body. A `defn`, a local function or another non-expansive binding
+can generalize free variables that are absent from the surrounding
+environment. Applications such as `(atom [])` remain monomorphic.
+This prevents two uses of the same cell from choosing incompatible
+element types. An annotation can constrain inference. A mismatch
+produces E101.
 
 **Type grammar** (`^T` positions): `int float bool char string
 keyword symbol unit any`, `(vec T) (list T) (seq T) (map K V)
@@ -165,32 +181,36 @@ keyword symbol unit any`, `(vec T) (list T) (seq T) (map K V)
 `defvariant`/`extern-type`/`defrecord` name, and type variables —
 a bare one-character symbol or a `'`-prefixed symbol (`'a`, `x`).
 
-**Rigid variables.** Type variables in a declared signature are
-rigid static types — they must not materialize as dynamic values
-for equality, callbacks, zero-arg fns, options, collections, or
-host calls.
+**Type variables.** Occurrences of a variable within one annotation share
+a unification variable. The body may constrain it. Unconstrained variables
+can remain quantified, including inside collection types and in generated
+`.lgi` files. Each use instantiates the scheme independently.
 
-**The `any`/`dyn` boundary.** `any` enters only via explicit
-`^any` and heterogeneous literals (`[1 "two" :three]`). A dyn
-value is `Lg_rt.dyn` — a closed variant (`DInt | DVec of dyn vec |
-DMap of (dyn,dyn) Map.t | DOpt | DUnit | …`). Unboxing (`EUnbox`)
-is emitted only where the static type is known, as a checked
-projection — never a blind cast; `Obj.magic` is forbidden
-everywhere.
+```clojure
+(let [id (fn [x] x)]
+  (println (id 7))
+  (println ((id inc) 8)))
+```
 
-**`seal` (absorbing `any`).** When `any` unifies with a composite
-type, every free variable the composite still exposes is bound to
-`any` — a dyn value promises nothing, so sibling positions
-sharing the variable cannot claim a concrete type. Rigid `^T`
-vars are exempt.
+**The `any` boundary.** Explicit `^any`, heterogeneous literals, and
+representation-sensitive operations on unresolved inputs can introduce
+`any`. For example, `(defn show [x] (str x))` needs a runtime tag.
+By contrast, `(defn id [x] x)` forwards its argument unchanged. Passing a
+lazy sequence through `id` never realizes it. Explicitly boxing a sequence
+into `any` realizes it as a dynamic list.
 
-**Scheme canonicalization (`canon_free`).** At the `def`/`defn`
-boundary the stored scheme is canonicalized: a free type variable
-that survives unconstrained *inside a collection argument* is
-recorded as `any` (the emitter really does box that position).
-Bare variables — the whole result type or a direct fn
-domain/codomain — stay quantified. Cross-module call boundaries
-convert args/results against the callee's stored scheme.
+The runtime uses a closed variant, `Lg_rt.dyn`. Crossing the boundary
+converts collection elements recursively. Projecting from `any` checks
+the runtime tag. Functions, atoms and opaque handles lack a dynamic
+representation. Nonrecursive variants with representable fields can
+be boxed. Recursive variants and projecting a dynamic value back into
+a nominal type are unsupported. These restrictions do not apply to
+ordinary parametric calls.
+
+Unifying `any` with a composite seals its unresolved components to
+`any`. A keyword, symbol or string key selects checked map lookup on a
+dynamic receiver. Indexed `get` requires a known collection type.
+Use `nth` for positional access to a dynamic sequence.
 
 **Option joins.** `if`/`match` arms unify via `join_branches`:
 `unit` against a concrete `t` widens to `(option t)` with
@@ -376,7 +396,11 @@ not in scope — `(join …)` is E102 with a `did you mean` hint.
   upper-case lower-case blank? includes? starts-with? ends-with?
   replace` + regex-lite `re-find re-matches re-seq re-split
   re-replace` (pattern first, subject second). `subs` is 2- or
-  3-ary; `join` is `(str/join coll)` or `(str/join sep coll)`.
+  3-ary. It requires a string followed by one or two integer indices.
+  `join` takes a collection with an optional leading string separator.
+  A first-class `subs` takes the string and start index. A first-class
+  `join` takes the collection. The same argument rules apply to aliases
+  and direct calls.
 - **lg.io** (`io/…`): `slurp spit read-line argv env file-exists?
   sh now-ms` — sh/read-line/now-ms are native-only.
 - **lg.set** (`set/…`): `union intersection difference subset?
@@ -405,12 +429,12 @@ not in scope — `(join …)` is E102 with a `did you mean` hint.
 
 ## 7. Memory model and modes
 
-Three inferred modes — never annotated:
+Modes are inferred after typed ANF. Top-level definitions accept mode hints.
 
 | Mode | Meaning | ocaml backend | OxCaml backend |
 |------|---------|------------|----------------|
 | `Local` | value does not escape its region | comment + report | real `@ local` params, `local_` binders, `stack_` allocations |
-| `Owned` | uniquely referenced | comment + report | comment only — `unique_` has no expression syntax in OxCaml 5.4 |
+| `Owned` | single-owner candidate | comment + report | comment only — `unique_` has no expression syntax in OxCaml 5.4 |
 | `Shared` | everything else | ordinary GC heap | ordinary GC heap |
 
 Rules: `Shared` if returned from a public `defn`, stored in an
@@ -421,7 +445,7 @@ threaded reference. Inference is intra-file; cross-module calls
 conservatively assume escape. In doubt → `Shared`
 (sound-by-construction).
 
-`lg modes <file>` prints every binding's mode + reason; on
+`lg modes <file>` prints aggregate counts and percentages; on
 vanilla OCaml the same lands as `(* mode: … *)` comments.
 
 **FBIP.** Provably single-use collection literals (unique-owner
@@ -429,8 +453,8 @@ chains of `conj/assoc/dissoc/pop/update/into/disj`) emit `Lg_rt`
 growable builders + one freeze. A self-recursive `(fn go [i acc]
 …)` whose coll param is only ever the root of an update chain or
 a bare result also runs as a mutable builder — requires a fully
-concrete coll type and no escapes. ~2.2x measured on a 5M `conj`
-loop.
+concrete collection type and no escapes. See the [native allocation
+benchmarks](../bench/ALLOC.md) for a persistent baseline.
 
 **Anchors**: `test/oxlocal.lg` (tier-2/3 mode chain),
 `test/fbip.lg` + `snapshot-fbip` (builder emit), `lg modes`
@@ -438,7 +462,14 @@ lanes in `test.sh`.
 
 ## 8. Evaluation and runtime semantics
 
-- **Strict evaluation everywhere except lazy seqs.** Sequence
+- **Evaluation order.** Evaluate the callee first and each strict
+  operand exactly once from left to right. This includes labeled OCaml
+  arguments, predicates with a statically known answer, and the captured
+  value of `constantly`. Evaluate tuple, vector, list and set elements
+  in source order. For each map entry evaluate the key before its value.
+  Only the selected branch of a conditional runs. Short-circuit forms,
+  handlers, function bodies and `lazy-seq` retain their evaluation scopes.
+- **Lazy sequences.** Sequence
   producers (`map`/`filter`/`take`/`rest`/`range`/`iterate` …)
   return `(seq T)` = `'a Clj_core.Seq.t` and transform lazily;
   realization happens at `vec`/`set`/`into`/`doall`/`dorun`/
@@ -457,14 +488,14 @@ lanes in `test.sh`.
 - **Atoms** are `Clj_core.Atom` cells (`deref`/`reset!`/`swap!`).
 - **Printing**: `str`/`println`/`pr-str` render per static type —
   dyn values render via their runtime tag (`DVec` → `(1 2)`,
-  `DMap` → `{:k v}`); fns print as `#<closure>`.
+  `DMap` → `{:k v}`); functions print as `<val>`.
 - **Heterogeneous literals** box element-wise into `dyn`
   collections; `DMap` payloads are flat `(dyn,dyn)` maps
   everywhere except the `get-in`/`assoc-in`/`update-in`/
   `select-keys` family which converts at clj-core's nested-map
   boundary.
 
-**Anchors**: `test/lazyseq.lg`, `test/seqs.lg`, `test/atoms.lg`,
+**Anchors**: `test/evaluation.lg`, `test/parametric.lg`, `test/lazyseq.lg`, `test/seqs.lg`, `test/atoms.lg`,
 `test/dyn.lg`, `test/lispi.lg` (a full evaluator written in lg —
 its own runtime semantics ride on these rules).
 
@@ -571,7 +602,7 @@ handle type for `rettype`/arg positions.
 ## 10. Compilation, performance, and incremental semantics
 
 **Pipeline**: reader → syntax → types → macro expansion →
-inference → mode inference → emit → OCaml compile/link.
+inference → typed ANF → mode inference → emit → OCaml compile/link.
 
 **Commands**: `lg check` (front half only: read→expand→infer→
 modes), `lg emit` (one self-contained `.ml`: header + `Lg_rt`
@@ -588,12 +619,15 @@ layers; default 4).
 
 **Incremental compilation** (design.md §18): `<exe-dir>/.lg-obj`
 holds one OCaml unit per lg module plus `Lg_rt`. A unit's stamp
-records `Digest(emitted source + direct dep hashes)` — content
-only; mtimes and comment-only edits never force rebuilds.
+includes the unit name, emitted source, dependency hashes and compiler
+version. Source locations in emitted line directives count as content.
 Rebuilding module M restamps M and recompiles M's downstream on
 the next build. Stamps are per (unit, toolchain):
 `*.ocamlc.stamp`/`*.ocamlopt.stamp` so `--byte` and native never
-mask each other's staleness.
+mask each other's staleness. The linker compares the requested output with
+the cached binary for the current link key. Replacing an output or building
+several executables in a shared directory cannot cause a directory-wide
+stamp to validate the wrong executable. See `test/link_cache.sh`.
 
 **Measured** (macOS arm64, OCaml 5.5.0, this repo's `test.sh`
 bench lane — asserted every run with env-tunable bounds
@@ -626,10 +660,10 @@ literals → `Lg_rt.dyn` boxes.
 - Warnings: W401 (non-exhaustive variant match), W402 (partial
   option/bool match).
 - `--strict` additionally requires `^any`-family annotations on
-  heterogeneous literals (every `any` must be author-written).
+  heterogeneous literals.
 - The `should_fail/` contract pins negative behavior: each
   `<name>.lg` must fail its class, `<name>.err` records the
-  expected diagnostic — CI checks the error *class* and line.
+  expected diagnostic pattern that CI matches against standard error.
 
 **Anchors**: `should_fail/*.lg`+`.err`, `test.sh` `ERE` lanes.
 

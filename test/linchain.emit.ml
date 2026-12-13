@@ -347,38 +347,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----
@@ -440,29 +408,29 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 
 end
 module Linchain = struct
-let vec_chain = 
+let vec_chain =
 # 5 "test/linchain.lg"
-(let rec vec_chain__1 = (fun () -> 
+(let rec vec_chain__1 = (fun () ->
 # 6 "test/linchain.lg"
-(let v0__2 = (Clj_core.Vec.of_list [1; 2]) in (let vb__1 = (Lg_rt.vb_of_vec 
+(let v0__2 = (Clj_core.Vec.of_list [1; 2]) in (let vb__1 = (Lg_rt.vb_of_vec
 # 7 "test/linchain.lg"
 v0__2) in (begin Lg_rt.vb_push vb__1 3; Lg_rt.vb_push vb__1 
 # 8 "test/linchain.lg"
 4; Lg_rt.vb_push vb__1 5; Lg_rt.vb_set vb__1 0 
 # 9 "test/linchain.lg"
-9; () end); (let v3__5 = (Lg_rt.vb_freeze vb__1) in (let v4__6 = (let vb__2 = (Lg_rt.vb_of_vec 
+9; () end); (let v3__5 = (Lg_rt.vb_freeze vb__1) in (let v4__6 = (let vb__2 = (Lg_rt.vb_of_vec
 # 10 "test/linchain.lg"
-v3__5) in Lg_rt.vb_pop vb__2; Lg_rt.vb_push vb__2 99; Lg_rt.vb_freeze vb__2) in 
+v3__5) in Lg_rt.vb_pop vb__2; Lg_rt.vb_push vb__2 99; Lg_rt.vb_freeze vb__2) in
 # 11 "test/linchain.lg"
 v4__6))))) in vec_chain__1)
 
 # 13 "test/linchain.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (vec_chain ()))))))
-let map_chain = 
+let () = (ignore ((let anf__39 = (vec_chain ()) in (print_endline ((Lg_rt.str_vec (Lg_rt.str_int) anf__39))))))
+let map_chain =
 # 15 "test/linchain.lg"
-(let rec map_chain__7 = (fun () -> 
+(let rec map_chain__7 = (fun () ->
 # 16 "test/linchain.lg"
-(let m0__8 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (let mb__3 = (Lg_rt.mb_of_map 
+(let m0__8 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]) in (let mb__3 = (Lg_rt.mb_of_map
 # 17 "test/linchain.lg"
 m0__8) in (begin Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "b") 2; Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "c") 
 # 18 "test/linchain.lg"
@@ -470,72 +438,72 @@ m0__8) in (begin Lg_rt.mb_assoc mb__3 (Clj_core.Keyword.keyword "b") 2; Lg_rt.mb
 # 19 "test/linchain.lg"
 (Clj_core.Keyword.keyword "a"); Lg_rt.mb_update mb__3 (Clj_core.Keyword.keyword "b") 
 # 20 "test/linchain.lg"
-(fun x__12 -> (x__12 * 100)); () end); (let m4__13 = (Lg_rt.mb_freeze mb__3) in 
+(fun x__12 -> (x__12 * 100)); () end); (let m4__13 = (Lg_rt.mb_freeze mb__3) in
 # 21 "test/linchain.lg"
-(Clj_core.Seq.sort (Clj_core.Seq.of_list (List.of_seq (Clj_core.Map.keys m4__13)))))))) in map_chain__7)
+(let anf__40 = (List.of_seq (Clj_core.Map.keys m4__13)) in (Clj_core.Seq.sort (Clj_core.Seq.of_list anf__40))))))) in map_chain__7)
 
 # 23 "test/linchain.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_seq (Lg_rt.str_kw) (map_chain ()))))))
-let set_chain = 
+let () = (ignore ((let anf__41 = (map_chain ()) in (print_endline ((Lg_rt.str_seq (Lg_rt.str_kw) anf__41))))))
+let set_chain =
 # 25 "test/linchain.lg"
-(let rec set_chain__14 = (fun () -> 
+(let rec set_chain__14 = (fun () ->
 # 26 "test/linchain.lg"
-(let s0__15 = (Clj_core.Set.of_list [1; 2]) in (let sb__4 = (Lg_rt.sb_of_set 
+(let s0__15 = (Clj_core.Set.of_list [1; 2]) in (let sb__4 = (Lg_rt.sb_of_set
 # 27 "test/linchain.lg"
 s0__15) in (begin Lg_rt.sb_add sb__4 3; Lg_rt.sb_add sb__4 
 # 28 "test/linchain.lg"
 4; Lg_rt.sb_add sb__4 5; Lg_rt.sb_disj sb__4 
 # 29 "test/linchain.lg"
-1; () end); (let s3__18 = (Lg_rt.sb_freeze sb__4) in 
+1; () end); (let s3__18 = (Lg_rt.sb_freeze sb__4) in
 # 30 "test/linchain.lg"
-(Clj_core.Seq.sort (Clj_core.Seq.map (fun e__19 -> e__19) (Clj_core.Seq.of_set s3__18))))))) in set_chain__14)
+(let anf__42 = (Clj_core.Seq.map (fun e__19 -> e__19) (Clj_core.Seq.of_set s3__18)) in (Clj_core.Seq.sort anf__42)))))) in set_chain__14)
 
 # 32 "test/linchain.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_seq (Lg_rt.str_int) (set_chain ()))))))
-let escape = 
+let () = (ignore ((let anf__43 = (set_chain ()) in (print_endline ((Lg_rt.str_seq (Lg_rt.str_int) anf__43))))))
+let escape =
 # 35 "test/linchain.lg"
 (let rec escape__21 = (fun v__20 -> (let (cv0_5, cv1_6) = 
 # 36 "test/linchain.lg"
-(let w__22 = (Lg_rt.dyn_conj v__20 (Lg_rt.DInt 99)) in 
+(let w__22 = (Lg_rt.dyn_conj v__20 (Lg_rt.DInt 99)) in
 # 37 "test/linchain.lg"
 (w__22, v__20)) in (cv0_5, cv1_6))) in escape__21)
 
 # 39 "test/linchain.lg"
-let () = (ignore ((print_endline ((let (t0, t1) = (let (cv0_7, cv1_8) = (escape (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [7])))) in (cv0_7, cv1_8)) in "(" ^ String.concat ", " [((Lg_rt.str_dyn) t0); ((Lg_rt.str_dyn) t1)] ^ ")")))))
-let mixed = 
+let () = (ignore ((let anf__44 = (escape (Lg_rt.DVec (Clj_core.Vec.map (fun x -> (Lg_rt.DInt x)) (Clj_core.Vec.of_list [7])))) in (print_endline ((let (t0, t1) = anf__44 in "(" ^ String.concat ", " [((Lg_rt.str_dyn) t0); ((Lg_rt.str_dyn) t1)] ^ ")"))))))
+let mixed =
 # 42 "test/linchain.lg"
-(let rec mixed__23 = (fun () -> 
+(let rec mixed__23 = (fun () ->
 # 43 "test/linchain.lg"
-(let v0__24 = (Clj_core.Vec.of_list [10]) in (let v1__25 = 
+(let v0__24 = (Clj_core.Vec.of_list [10]) in (let v1__25 =
 # 44 "test/linchain.lg"
-(Clj_core.Vec.conj v0__24 20) in (let n__26 = 
+(Clj_core.Vec.conj v0__24 20) in (let n__26 =
 # 45 "test/linchain.lg"
-(Clj_core.Vec.count v1__25) in (let v2__27 = 
+(Clj_core.Vec.count v1__25) in (let v2__27 =
 # 46 "test/linchain.lg"
-(Clj_core.Vec.conj v1__25 n__26) in 
+(Clj_core.Vec.conj v1__25 n__26) in
 # 47 "test/linchain.lg"
 v2__27))))) in mixed__23)
 
 # 49 "test/linchain.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_vec (Lg_rt.str_int) (mixed ()))))))
-let count_matching = 
+let () = (ignore ((let anf__45 = (mixed ()) in (print_endline ((Lg_rt.str_vec (Lg_rt.str_int) anf__45))))))
+let count_matching =
 # 52 "test/linchain.lg"
-(let rec count_matching__31 = (fun pred__28 n__29 total__30 -> 
+(let rec count_matching__31 = (fun pred__28 n__29 total__30 ->
 # 53 "test/linchain.lg"
-(if (n__29 = 0) then total__30 else 
+(if (n__29 = 0) then total__30 else
 # 54 "test/linchain.lg"
-(count_matching__31 pred__28 (n__29 - 1) (if (pred__28 n__29) then (total__30 + 1) else total__30)))) in count_matching__31)
+(let anf__46 = (n__29 - 1) in (let anf__47 = (if (pred__28 n__29) then (total__30 + 1) else total__30) in (count_matching__31 pred__28 anf__46 anf__47))))) in count_matching__31)
 
 # 55 "test/linchain.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (count_matching (fun cv0_11 -> ((fun x__32 -> (x__32 mod 2 = 0)) cv0_11)) 3201 0))))))
-let call_any = 
+let () = (ignore ((let anf__48 = (count_matching (fun x__32 -> ((fun x -> x mod 2 = 0) x__32)) 3201 0) in (print_endline ((Lg_rt.str_int anf__48))))))
+let call_any =
 # 58 "test/linchain.lg"
 (let rec call_any__35 = (fun f__33 x__34 -> (f__33 x__34)) in call_any__35)
-let forward_int = 
+let forward_int =
 # 59 "test/linchain.lg"
-(let rec forward_int__37 = (fun f__36 -> (call_any (fun cv0_13 -> (Lg_rt.DInt (f__36 (Lg_rt.as_int cv0_13)))) (Lg_rt.DInt 7))) in forward_int__37)
+(let rec forward_int__37 = (fun f__36 -> (call_any (fun cv0_11 -> (Lg_rt.DInt (f__36 (Lg_rt.as_int cv0_11)))) (Lg_rt.DInt 7))) in forward_int__37)
 
 # 60 "test/linchain.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_dyn (forward_int (fun cv0_15 -> ((fun x__38 -> (x__38 + 10)) cv0_15))))))))
+let () = (ignore ((let anf__49 = (forward_int (fun x__38 -> (x__38 + 10))) in (print_endline ((Lg_rt.str_dyn anf__49))))))
 end
 

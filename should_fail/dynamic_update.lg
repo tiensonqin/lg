@@ -1,0 +1,2 @@
+(defn put [m k v] (assoc m k v))
+(def invalid (put {} :k inc))

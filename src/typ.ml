@@ -21,7 +21,7 @@ type ty =
   | TImplicit of ty               (* a trailing implicit (dictionary) param *)
   | TVar of tvar
   | TCon of string * ty list  (* user-defined named type, e.g. records *)
-  | TAny                     (* unchecked dynamic boundary; only via explicit ^any *)
+  | TAny                     (* closed dynamic representation *)
 
 and tvar = { id : int; mutable link : ty option; mutable level : int; mutable rigid : bool }
 
@@ -168,13 +168,19 @@ let free_tvars t acc =
   in
   go acc t
 
-(* Generalize: quantify vars not free in env schemes and above no level bound.
-   lg2 v0: generalize all vars not free in env (no ref-cell polymorphism issue
-   because atoms are explicit constructors). *)
+(* Free variables of a scheme that are still monomorphic constraints.
+   Quantified variables are fresh at each use and therefore must not count
+   as free variables of the surrounding environment. *)
+let scheme_free_tvars s acc =
+  List.fold_left
+    (fun acc id -> if List.mem id s.svars || List.mem id acc then acc else id :: acc)
+    acc (free_tvars s.sty [])
+
+(* Generalize the variables not free in the environment.  [env] is a list
+   of schemes (the caller strips names); this matters for nested lets and
+   for monomorphic bindings captured by a later polymorphic value. *)
 let generalize env t =
-  let env_free =
-    List.fold_left (fun acc (_, s) -> free_tvars s.sty acc) [] env
-  in
+  let env_free = List.fold_left (fun acc s -> scheme_free_tvars s acc) [] env in
   let svars = List.filter (fun id -> not (List.mem id env_free)) (free_tvars t []) in
   { svars; sty = t }
 

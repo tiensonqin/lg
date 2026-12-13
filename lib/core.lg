@@ -1,0 +1,27 @@
+;; Derived functions. The compiler specializes these definitions with the
+;; argument types at each call, including the underlying collection kind.
+(defn comp [f g]
+  (fn [x] (f (g x))))
+
+(defn juxt [f g]
+  (fn [x] [(f x) (g x)]))
+
+(defn partial [f x]
+  (fn [y] (f x y)))
+
+(defn interpose [sep xs]
+  (drop 1 (interleave (repeat sep) xs)))
+
+(defn frequencies [xs]
+  (reduce (fn [m x] (assoc m x (inc (get m x 0)))) {} xs))
+
+;; Prepend in input order, then reverse each bucket once. The key function
+;; runs once per element even when every element lands in the same bucket.
+(defn group-by [f xs]
+  (let [groups (reduce (fn [m x]
+                         (let [k (f x)]
+                           (assoc m k (conj (get m k (list)) x))))
+                       {} xs)]
+    (reduce (fn [acc k]
+              (assoc acc k (doall (reverse (req! groups k)))))
+            {} (keys groups))))

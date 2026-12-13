@@ -347,38 +347,6 @@ let dyn_map_of_nest_map m =
       | _ -> acc)
     (Clj_core.Map.of_list []) (Clj_core.Map.to_list m)
 
-let interpose sep xs =
-  match xs with [] -> [] | x :: rest -> x :: List.concat_map (fun y -> [ sep; y ]) rest
-
-let butlast xs = match List.rev xs with [] -> [] | _ :: t -> List.rev t
-let last_opt xs = match xs with [] -> None | _ -> Some (List.nth xs (List.length xs - 1))
-let second_opt xs = match xs with _ :: x :: _ -> Some x | _ -> None
-
-let rec take_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then x :: take_while f t else []
-
-let rec drop_while f xs =
-  match xs with [] -> [] | x :: t -> if f x then drop_while f t else xs
-
-let distinct xs =
-  let rec go seen = function
-    | [] -> List.rev seen
-    | x :: t -> if List.mem x seen then go seen t else go (x :: seen) t
-  in
-  go [] xs
-
-let frequencies xs =
-  List.fold_left
-    (fun m x -> Clj_core.Map.assoc m x (match Clj_core.Map.get m x with Some n -> n + 1 | None -> 1))
-    (Clj_core.Map.of_list []) xs
-
-let group_by f xs =
-  List.fold_left
-    (fun m x ->
-      let k = f x in
-      Clj_core.Map.assoc m k (match Clj_core.Map.get m k with Some vs -> vs @ [ x ] | None -> [ x ]))
-    (Clj_core.Map.of_list []) xs
-
 let dyn_truthy = function DBool b -> b | DUnit -> false | DOpt None -> false | _ -> true
 
 (* ---- transient-style builders (FBIP lowering of owned update chains) ----
@@ -440,53 +408,53 @@ let sb_freeze b = Clj_core.Set.of_list (Hashtbl.fold (fun k _ acc -> k :: acc) b
 
 end
 module Checkedkeys = struct
-let greet = 
+let greet =
 # 2 "test/checkedkeys.lg"
-(let rec greet__2 = (fun dp__1 -> (let dm__3 = dp__1 in (let (* @local *) a__4 = (match Clj_core.Map.get dm__3 (Clj_core.Keyword.keyword "a") with Some v -> v | None -> failwith "missing key :a") in (let (* @local *) b__5 = (match Clj_core.Map.get dm__3 (Clj_core.Keyword.keyword "b") with Some v -> v | None -> failwith "missing key :b") in (let m__6 = dm__3 in ((a__4 + b__5) + (Clj_core.Map.get_or 0 m__6 (Clj_core.Keyword.keyword "c")))))))) in greet__2)
+(let rec greet__2 = (fun dp__1 -> (let dm__3 = dp__1 in (let (* @local *) a__4 = (match Clj_core.Map.get dm__3 (Clj_core.Keyword.keyword "a") with Some v -> v | None -> failwith "missing key :a") in (let (* @local *) b__5 = (match Clj_core.Map.get dm__3 (Clj_core.Keyword.keyword "b") with Some v -> v | None -> failwith "missing key :b") in (let m__6 = dm__3 in (let (* @local *) anf__31 = (a__4 + b__5) in (let (* @local *) anf__32 = (Clj_core.Map.get_or 0 m__6 (Clj_core.Keyword.keyword "c")) in (anf__31 + anf__32)))))))) in greet__2)
 
 # 3 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (greet (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)])))))))
+let () = (ignore ((let anf__33 = (greet (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "b"), 2); ((Clj_core.Keyword.keyword "c"), 3)])) in (print_endline ((Lg_rt.str_int anf__33))))))
 
 # 4 "test/checkedkeys.lg"
 let () = (ignore ((let dm__7 = (Clj_core.Map.of_list [("s", "hi")]) in (let s__8 = (match Clj_core.Map.get dm__7 "s" with Some v -> v | None -> failwith "missing key \"s\"") in (print_endline ((Lg_rt.str_string s__8)))))))
-let dynf = 
+let dynf =
 # 6 "test/checkedkeys.lg"
 (let rec dynf__10 = (fun m__9 -> (let dm__11 = m__9 in (let zz__12 = (match Clj_core.Map.get dm__11 (Clj_core.Keyword.keyword "zz") with Some v -> v | None -> failwith "missing key :zz") in zz__12))) in dynf__10)
 
 # 7 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_dyn (dynf (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))))) with e__13 -> (Printexc.to_string e__13)))))))
+let () = (ignore ((let anf__35 = (try (let anf__34 = (dynf (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)])) in ((Lg_rt.str_int anf__34))) with e__13 -> (Printexc.to_string e__13)) in (print_endline ((Lg_rt.str_string anf__35))))))
 
 # 8 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_dyn (dynf (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "zz"), 9)]))))))) with e__14 -> "nope"))))))
+let () = (ignore ((let anf__37 = (try (let anf__36 = (dynf (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "zz"), 9)])) in ((Lg_rt.str_int anf__36))) with e__14 -> "nope") in (print_endline ((Lg_rt.str_string anf__37))))))
 
 # 10 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_int (match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 5)]) (Clj_core.Keyword.keyword "x") with Some v -> v | None -> failwith "missing key :x"))))))
+let () = (ignore ((let anf__38 = (match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 5)]) (Clj_core.Keyword.keyword "x") with Some v -> v | None -> failwith "missing key :x") in (print_endline ((Lg_rt.str_int anf__38))))))
 
 # 11 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_int (match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 5)]) (Clj_core.Keyword.keyword "y") with Some v -> v | None -> failwith "missing key :y"))) with e__15 -> (Printexc.to_string e__15)))))))
+let () = (ignore ((let anf__40 = (try (let anf__39 = (match Clj_core.Map.get (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "x"), 5)]) (Clj_core.Keyword.keyword "y") with Some v -> v | None -> failwith "missing key :y") in ((Lg_rt.str_int anf__39))) with e__15 -> (Printexc.to_string e__15)) in (print_endline ((Lg_rt.str_string anf__40))))))
 
 # 12 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_int (match Clj_core.Map.get (Clj_core.Map.of_list [("k", 8)]) "k" with Some v -> v | None -> failwith "missing key \"k\""))) with e__16 -> "bad"))))))
+let () = (ignore ((let anf__42 = (try (let anf__41 = (match Clj_core.Map.get (Clj_core.Map.of_list [("k", 8)]) "k" with Some v -> v | None -> failwith "missing key \"k\"") in ((Lg_rt.str_int anf__41))) with e__16 -> "bad") in (print_endline ((Lg_rt.str_string anf__42))))))
 
 # 14 "test/checkedkeys.lg"
 let () = (ignore ((let dm__17 = (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "doc-key"), 2)]) in (let a__18 = (Clj_core.Map.get dm__17 (Clj_core.Keyword.keyword "a")) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) a__18)))))))
-let docf = 
+let docf =
 # 16 "test/checkedkeys.lg"
-(let rec docf__20 = (fun m__19 -> (let dm__21 = m__19 in (let a__22 = (Clj_core.Map.get dm__21 (Clj_core.Keyword.keyword "a")) in (let (* @local *) _dc__23 = (if (Clj_core.Map.contains_ dm__21 (Clj_core.Keyword.keyword "dk")) then () else (raise (Stdlib.Failure "missing key :dk"))) in a__22)))) in docf__20)
+(let rec docf__20 = (fun m__19 -> (let dm__21 = m__19 in (let a__22 = (Clj_core.Map.get dm__21 (Clj_core.Keyword.keyword "a")) in (let (* @local *) _dc__23 = (if (Clj_core.Map.contains_ dm__21 (Clj_core.Keyword.keyword "dk")) then () else (let anf__43 = (Stdlib.Failure "missing key :dk") in (raise anf__43))) in a__22)))) in docf__20)
 
 # 17 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (try ((Lg_rt.str_opt (Lg_rt.str_dyn) (docf (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)]))))))) with e__24 -> (Printexc.to_string e__24)))))))
+let () = (ignore ((let anf__45 = (try (let anf__44 = (docf (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1)])) in ((Lg_rt.str_opt (Lg_rt.str_int) anf__44))) with e__24 -> (Printexc.to_string e__24)) in (print_endline ((Lg_rt.str_string anf__45))))))
 
 # 18 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_opt (Lg_rt.str_dyn) (docf (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DInt v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "dk"), 0)]))))))))))
+let () = (ignore ((let anf__46 = (docf (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "a"), 1); ((Clj_core.Keyword.keyword "dk"), 0)])) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) anf__46))))))
 
 # 20 "test/checkedkeys.lg"
 let () = (ignore ((let dm__25 = (Clj_core.Map.of_list [((Clj_core.Symbol.symbol "x"), 9)]) in (let x__26 = (Clj_core.Map.get dm__25 (Clj_core.Symbol.symbol "x")) in (print_endline ((Lg_rt.str_opt (Lg_rt.str_int) x__26)))))))
-let kv = 
+let kv =
 # 22 "test/checkedkeys.lg"
 (let rec kv__28 = (fun dp__27 -> (let dm__29 = dp__27 in (let k__30 = (match Clj_core.Map.get dm__29 (Clj_core.Keyword.keyword "k") with Some v -> v | None -> failwith "missing key :k") in ((Lg_rt.str_dyn k__30))))) in kv__28)
 
 # 23 "test/checkedkeys.lg"
-let () = (ignore ((print_endline ((Lg_rt.str_string (kv (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DStr v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "k"), "ok")]))))))))))
+let () = (ignore ((let anf__47 = (kv (Clj_core.Map.of_list (List.map (fun (k, v) -> (k, (Lg_rt.DStr v))) (Clj_core.Map.to_list (Clj_core.Map.of_list [((Clj_core.Keyword.keyword "k"), "ok")]))))) in (print_endline ((Lg_rt.str_string anf__47))))))
 end
 
