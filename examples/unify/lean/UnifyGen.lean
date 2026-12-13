@@ -14,6 +14,14 @@ def charString (x : Char) : String :=
 def natString (x : Nat) : String :=
   (inferInstance : ToString Nat).toString x
 
+def subsString (s : String) (start stop : Int) : String :=
+  let bytes := s.toByteArray
+  let len := Int.ofNat bytes.size
+  if start < 0 ∨ stop < start ∨ stop > len then
+    panic! "subs index out of bounds"
+  else
+    String.fromUTF8! (bytes.extract start.natAbs stop.natAbs)
+
 def padStart (s : String) (width : Nat) : String :=
   if s.length < width then
     String.ofList (List.replicate (width - s.length) '0') ++ s
