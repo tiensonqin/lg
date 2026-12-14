@@ -146,3 +146,14 @@
 (defn empty-graph
   ^(fn [] (tuple (map int int) (map int (vec int)) (map int (set int))))
   [] (tuple {} {} {}))
+
+;; Transaction counters revisit 128 hot keys. Compare with the same
+;; persistent map operations in the OCaml driver.
+(defn tx-counts ^(fn [int] int) [rounds]
+  (let [go (fn go [i ^(map int int) counts]
+             (if (= i rounds) counts
+               (let [key (mod i 128)
+                     old (get counts key 0)]
+                 (go (inc i) (assoc counts key (inc old))))))
+        counts (go 0 {})]
+    (reduce (fn [sum pair] (+ sum (nth pair 1))) 0 counts)))

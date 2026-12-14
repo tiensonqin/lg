@@ -174,6 +174,7 @@ let builtins : (string * string option * string) list =
     "keyword?", None, "True when the argument is a keyword.";
     "kw-get", Some "(:key m)", "Keywords are functions of maps: (:k m) = (get m :k).";
     "last", Some "(last coll) -> (option 'a)", "Last element as (option t), or None when empty.";
+    "uncons", Some "(uncons coll)", "Return an optional pair of the first item and the remaining sequence in one pull.";
     "lazy-seq", Some "(lazy-seq body)", "Delay a seq-producing computation until the seq is walked.";
     "list", None, "List of the arguments.";
     "list?", None, "True when the argument is a list.";

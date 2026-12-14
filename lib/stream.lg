@@ -1,0 +1,17 @@
+(ns stream)
+
+(defn merge-sorted
+  "Lazily merge two sorted sequences. Prefer the left input on ties and retain duplicates."
+  ^(fn [(fn [a a] int) (seq a) (seq a)] (seq a))
+  [cmp left right]
+  (lazy-seq
+    (if-let [l (uncons left)]
+      (let [x (nth l 0) xs (nth l 1)]
+        (if-let [r (uncons right)]
+          (let [y (nth r 0) ys (nth r 1)]
+            ;; Put only the buffered head back. Never poll an input twice.
+            (if (<= (cmp x y) 0)
+              (cons x (merge-sorted cmp xs (cons y ys)))
+              (cons y (merge-sorted cmp (cons x xs) ys))))
+          (cons x xs)))
+      right)))

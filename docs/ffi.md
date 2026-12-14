@@ -41,10 +41,31 @@ the program uses `:native`.
 | `:bool` | `_Bool` |
 | `:char` | `char` |
 | `:string` | NUL-terminated `char *` (input only) |
+| `:blob` | borrowed `unsigned char *` followed by `size_t` (argument only) |
 | `:unit` | `void` (result only) |
 | `:option<string>` | nullable `char *` → `string option` |
 | extern-type | `void *` handle |
 | `:option<extern>` | nullable `void *` → `extern option` |
+
+### Binary arguments
+
+`:blob` represents OCaml bytes. Explicit conversion keeps embedded
+zero bytes distinct from a NUL-terminated C string.
+
+```clojure
+(:require [ocaml.Bytes :as bytes])
+(ffi checksum [:int :blob] :int {:native "checksum" :library "./libbytes.so"})
+(checksum 0 (bytes/of_string "a\x00b"))
+```
+
+The C signature is `int checksum(int, const unsigned char *, size_t)`.
+LG supplies the length. The pointer is valid only for the synchronous
+call. A C function must not retain the address, release the runtime
+lock or call into OCaml while using it. Direct `:ocaml` stubs can accept
+and return `:blob` as a GC-managed bytes value. Dynamic blob results,
+nested blob types and JS bindings are rejected. Use a typed stub when
+the C API needs output pointers or explicit lifetime management.
+See [the binary FFI test](../test/ffi_blob.lg).
 
 ## `extern-type` — opaque handles
 
@@ -64,7 +85,7 @@ an abstract type emitted in the module (`type counter`).
 - `any` cannot cross the boundary (dyn is an internal repr).
 - `:option` is supported for `:ocaml` (any type) and for `:native` on
   `:string`/extern handles (NULL ⇄ `None`).
-- `:fn<...>` callback signatures and the `:js` selector (Melange) are
+- `:fn<...>` callback signatures are
   not yet implemented.
 - `ffi` declarations participate in the module system normally: they
   can be required cross-module, re-exported through `.lgi`

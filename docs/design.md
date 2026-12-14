@@ -516,6 +516,12 @@ transform lazily; realization happens at `vec`/`set`/`into`/`doall`/
 `option` — `None` on empty, matching Clojure. Element types cross the
 `any` boundary with `Clj_core.Seq.map` box/unbox adapters at emit time.
 
+`uncons` calls `Clj_core.Seq.uncons` once. A stateful host sequence
+advances on each pull. `with-open` lowers to one binding and a
+`try/finally` around its body. The explicit closer makes this
+independent of GC timing. The ordered merge in `lib/stream.lg` keeps
+the unchosen head with `cons` and delays recursion with `lazy-seq`.
+
 
 ## 13. Variants and declare (M4)
 
@@ -524,10 +530,12 @@ vectors, type parameters share `ty_of_form` bindings across ctors, and
 ctors register as global functions (or constants for 0 fields). `match`
 gains ctor patterns `(ctor p...)` compiled to real OCaml matches via the
 `EVariant` IR node. `(declare n)` registers a monomorphic forward
-signature so `defn` bodies can call later-defined globals; emit groups
-consecutive `tis_fn` tops into `let rec .. and ..`, so declared calls
-resolve inside the rec group.
-
+signature. In modules with declarations, inference assigns functions
+to the first run at or after their original run where all dependencies
+are in scope. The assignment only moves forward and reaches a fixed
+point. A value initializer or effect that needs a later binding fails
+during checking. Native and Lean emission use the same ordered tops.
+Only strongly connected groups use mutual recursion.
 
 ## 14. Diagnostics (M5)
 

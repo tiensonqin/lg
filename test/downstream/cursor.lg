@@ -1,0 +1,14 @@
+;; Inserted after the pagination fixture is populated in the pinned suite.
+(defn cursor-id [row]
+  (match row (ds/mk-datom id _ _ _ _) id))
+
+(check "single-pass cursor prefix"
+  (with-open [cursor (page-cursor page-db1 200) sql/close-datom-cursor]
+    (if-let [pair (uncons (sql/datom-cursor-seq cursor))]
+      (and (= 100 (cursor-id (nth pair 0)))
+           (if-let [next-row (first (nth pair 1))] (= 99 (cursor-id next-row)) false))
+      false)))
+
+(check "cursor fold"
+  (with-open [cursor (page-cursor page-db1 200) sql/close-datom-cursor]
+    (= 100 (reduce (fn [n _] (inc n)) 0 (sql/datom-cursor-seq cursor)))))

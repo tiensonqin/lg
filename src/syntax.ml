@@ -44,6 +44,7 @@ let char_to_string = function
 let string_to_string s =
   let buf = Buffer.create (String.length s + 2) in
   Buffer.add_char buf '"';
+  let binary = not (String.is_valid_utf_8 s) in
   String.iter
     (fun c ->
       match c with
@@ -54,6 +55,8 @@ let string_to_string s =
       | '"' -> Buffer.add_string buf "\\\""
       | '\b' -> Buffer.add_string buf "\\b"
       | '\x0c' -> Buffer.add_string buf "\\f"
+      | c when c < ' ' || c = '\x7f' || (binary && c >= '\x80') ->
+        Printf.bprintf buf "\\x%02x" (Char.code c)
       | c -> Buffer.add_char buf c)
     s;
   Buffer.add_char buf '"';

@@ -1,0 +1,1 @@
+(match (range 3) '() 0 (cons x _) x)

@@ -1,0 +1,4 @@
+(declare later)
+(defn before [x] (later x))
+(def seed (before 0))
+(defn later [n] (+ seed n))

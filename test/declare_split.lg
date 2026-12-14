@@ -1,0 +1,7 @@
+(declare pong)
+(defn ping [x] (if (= x 0) true (pong (dec x))))
+(defn play [x] (ping x))
+(def marker (do (println "init") false))
+(println "ready")
+(defn pong [x] (if (= x 0) marker (ping (dec x))))
+(println (play 8) (play 9))

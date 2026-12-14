@@ -27,6 +27,24 @@ The driver uses deltas of `Gc.counters` to estimate allocated bytes as
 counts are deltas of `Gc.quick_stat`. Bytes per operation include the
 loop and measurement overhead. Native GC counters are approximate.
 
+## Transaction counters
+
+`tx-counts` reads the current value before updating one of 128 integer
+keys. The OCaml control uses persistent `Clj_core.Map` operations.
+The LG loop can use the existing map builder for a direct, strict `get`
+before a recursive update. The input is copied into the builder once
+and the result is frozen once. Captured maps, delayed reads, and aliases
+in update operands disable this optimization. See
+[the snapshot tests](../test/fbip_lookup.lg).
+
+With OCaml 5.5.1 on macOS arm64, three repetitions at 30,000 updates
+gave checksum 30,000 for every implementation. The same LG workload
+compiled by `7ee57ae` allocated 27,342,488 bytes. The candidate allocated
+894,104 bytes (29.8 bytes per update, down 96.7%). Handwritten persistent
+OCaml allocated 27,339,400 bytes. Allocation depends on key cardinality.
+The [downstream measurements](../docs/datascript-plan.md) cover a
+separate workload with a different transaction representation.
+
 ## Reference run
 
 OCaml 5.5.0, Darwin arm64, 64-bit words, default scale, three repetitions.

@@ -382,6 +382,8 @@ type ('k, 'v) mbuilder = ('k, 'v) Hashtbl.t
 let mb_new () = Hashtbl.create 16
 let mb_of_list ps = let h = mb_new () in List.iter (fun (k, v) -> Hashtbl.replace h k v) ps; h
 let mb_of_map m = let h = mb_new () in Clj_core.List.iter (fun (k, v) -> Hashtbl.replace h k v) (Clj_core.Map.to_list m); h
+let mb_get b k = Hashtbl.find_opt b k
+let mb_get_or default b k = match mb_get b k with Some v -> v | None -> default
 let mb_assoc b k v = Hashtbl.replace b k v
 let mb_dissoc b k = Hashtbl.remove b k
 let mb_update b k f = match Hashtbl.find_opt b k with Some v -> Hashtbl.replace b k (f v) | None -> failwith "update: missing key"

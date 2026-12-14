@@ -94,8 +94,9 @@ unresolved), E2xx reader.
   literals, quoted literals, `[…]` (arity-checked), `{…}`, `(Some x)` /
   `None`, `_` and symbol binding — on typed *and* `any` scrutinees;
   `case` is literal-dispatch sugar over it. `(declare n)` is a forward
-  declaration for mutual recursion; consecutive `defn`s emit as one
-  `let rec .. and ..` group. `(defvariant shape (circle [r float])
+  declaration for mutual recursion. Functions can span intervening
+  initializers, which keep their evaluation order. Only recursive groups
+  use `let rec`. `(defvariant shape (circle [r float])
   (square [w float] [h float]) point)` declares OCaml variant types —
   parameterized via `(defvariant (tree a) …)`, ctors are fns
   `(circle 1.0)`, matchable as `(circle r)` patterns. `(fn f [x] … (f …))`
@@ -255,6 +256,7 @@ lg check  <file.lg> [-I dir]   # parse + macro-expand + typecheck, no output
 lg emit   <file.lg> [-I dir]   # write the emitted .ml next to the source
 lg modes  <file.lg> [-I dir]   # count Local/Owned/Shared bindings
 lg lgi    <file.lg> [-I dir]   # regenerate the module's .lgi interface file
+lg symbols <file.lg> [-I dir]  # native function prefixes and source locations
 lg build  <file.lg> [-I dir]   # emit + compile with ocamlfind (native, byte fallback)
 ```
 
@@ -325,6 +327,10 @@ tools/      Lean proof verification and HM differential tests
 bench/      native benchmarks and allocation measurements
 docs/       specification, design contract and compiler plan
 ```
+
+For single-pass cursors, use `uncons` inside `with-open`. See
+[streaming examples](test/streaming.lg), [ordered key codecs](lib/ordered.lg)
+and the [DataScript integration plan and test instructions](docs/datascript-plan.md).
 
 The [compiler plan](docs/compiler-plan.md) tracks correctness work and
 verification. Use the [language reference](docs/spec.md) for current semantics.

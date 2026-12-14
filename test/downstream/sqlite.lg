@@ -1,0 +1,17 @@
+(:require [ocaml.pkg/sqlite3]
+          [ocaml.Sqlite3 :as db]
+          [ocaml.Sqlite3.Rc :as rc]
+          [ocaml.Sqlite3.Data :as data])
+
+(defn success [s] (rc/is_success (db/step s)))
+(defn step-kind [s]
+  (match (db/step s)
+    rc/ROW "row"
+    rc/DONE "done"
+    _ "error"))
+
+(with-open [conn (db/db_open ":memory:") db/db_close]
+  (with-open [stmt (db/prepare conn "select 42") db/finalize]
+    (println (step-kind stmt))
+    (println (data/to_int_exn (db/column stmt 0)))
+    (println (step-kind stmt))))

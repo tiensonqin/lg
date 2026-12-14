@@ -114,6 +114,16 @@ let seed_nested entries buckets =
   in
   go 0 (Clj_core.Map.of_list [])
 
+let ocaml_tx_counts rounds =
+  let rec go i counts =
+    if i = rounds then counts
+    else
+      let key = i mod 128 in
+      let old = Clj_core.Map.get_or 0 counts key in
+      go (i + 1) (Clj_core.Map.assoc counts key (old + 1))
+  in
+  Clj_core.Map.fold (fun sum _ v -> sum + v) 0 (go 0 (Clj_core.Map.empty ()))
+
 let ocaml_nested_update_chain m0 rounds buckets =
   let rec go i m acc =
     if i = rounds then acc + Clj_core.Map.count m
@@ -376,6 +386,12 @@ let () =
       ; lg_workload = (fun () -> Alloc_lg_workloads.persistent_chain scale.chain_n)
       ; ocaml_workload = (fun () -> ocaml_persistent_chain scale.chain_n)
       ; expected = (2 * scale.chain_n) - 1
+      }
+    ; { name = "tx-counts"
+      ; ops = scale.nested_rounds
+      ; lg_workload = (fun () -> Alloc_lg_workloads.tx_counts scale.nested_rounds)
+      ; ocaml_workload = (fun () -> ocaml_tx_counts scale.nested_rounds)
+      ; expected = scale.nested_rounds
       }
     ; { name = "nested-map-updates"
       ; ops = scale.nested_rounds

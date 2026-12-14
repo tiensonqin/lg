@@ -341,7 +341,7 @@ let rec emit_expr ?(local = false) (b : Buffer.t) (e : expr) : unit =
      | [ b1 ] -> buf_add b (" with " ^ cq ^ " " ^ sanitize b1.bname ^ "__" ^ string_of_int b1.bid ^ " -> ")
      | _ -> buf_add b (" with " ^ cq ^ " (" ^ String.concat ", " (List.map (fun bb -> sanitize bb.bname ^ "__" ^ string_of_int bb.bid) bs) ^ ") -> "));
     buf_add b (conv e.ety t.ety (arg_str ~local:(local && conv e.ety t.ety "x" = "x") t)); buf_add b " | _ -> "; buf_add b (conv e.ety x.ety (arg_str ~local:(local && conv e.ety x.ety "x" = "x") x)); buf_add b ")"
-  | ETry (b', catch, fin) -> emit_try b b' catch fin
+  | ETry (b', catch, fin) -> emit_try b e.ety b' catch fin
   | EOpt (Some e) ->
     let stk = local && e.emode = Ast.Local && !oxcaml in
     buf_add b ((if stk then "(stack_ " else "") ^ "(Some " ^ arg_str ~local e ^ ")" ^ (if stk then ")" else ""))
@@ -361,7 +361,8 @@ let rec emit_expr ?(local = false) (b : Buffer.t) (e : expr) : unit =
       buf_add b " -> "; buf_add b (conv e.ety t.ety (arg_str ~local:(local && conv e.ety t.ety "x" = "x") t)); buf_add b " | None -> "; buf_add b (conv e.ety x.ety (arg_str ~local:(local && conv e.ety x.ety "x" = "x") x)); buf_add b ")"
     end
 
-and emit_try b b' catch fin =
+and emit_try b result b' catch fin =
+  let branch e = buf_add b (conv result e.ety (arg_str e)) in
   (* OCaml has no `finally` keyword: Fun.protect runs the cleanup on both
      success and exception, which is exactly finally semantics. catch only
      is a plain try..with; finally wraps the whole thing. *)
@@ -369,15 +370,15 @@ and emit_try b b' catch fin =
     (match catch with
      | Some (Ast.CatchAll (bd, h)) ->
        buf_add b "(try ";
-       emit_expr b b';
+       branch b';
        buf_add b " with ";
        buf_add b (sanitize bd.Ast.bname ^ "__" ^ string_of_int bd.Ast.bid);
        buf_add b " -> ";
-       emit_expr b h;
+       branch h;
        buf_add b ")"
      | Some (Ast.CatchPat (ctor, bs, h)) ->
        buf_add b "(try ";
-       emit_expr b b';
+       branch b';
        buf_add b " with ";
        buf_add b ctor;
        List.iter
@@ -386,7 +387,7 @@ and emit_try b b' catch fin =
            buf_add b (sanitize bd.Ast.bname ^ "__" ^ string_of_int bd.Ast.bid))
          bs;
        buf_add b " -> ";
-       emit_expr b h;
+       branch h;
        buf_add b ")"
      | None -> emit_expr b b')
   in
@@ -683,6 +684,7 @@ and as_dyn_list e =
 and conv ty src s =
   let p = repr ty and a = repr src in
   (match p, a with
+   | TFun ([TUnit], _), TFun ([], r) -> conv ty (TFun ([TUnit], r)) s
    | TFun (pts, pr), TFun (ats, ar) ->
      (* eta-wrap a function crossing a dyn boundary: contravariant params,
         covariant result *)
@@ -1216,10 +1218,19 @@ and fbip_has_self_call sb e =
    - bare ELocal p in a result position -> frozen at emit
    - p-th arg of a self-call -> must be an update chain rooted at p, and
      neither p nor the self name may occur inside the op's operands
-   - p anywhere else (other call args, let inits, literals, closures,
-     scrutinees, conditions) -> escapes or can't run on a builder: reject *)
+   - a strict get can read a map before the next update. Passing the
+     map itself, capturing it or delaying the read still rejects fusion. *)
 and fbip_flow p pidx sb e : bool =
   let free x = not (occurs_bid p.Ast.bid x || occurs_bid sb.Ast.bid x) in
+  (* ANF lifts strict operands into lets. Only allow direct reads here,
+     never inside functions or update chains that have begun mutating p. *)
+  let read x =
+    match x.desc, repr p.bty with
+    | ECall ({desc = EBuiltin "get"; _}, {desc = ELocal q; _} :: args),
+      TMap ((TInt | TString | TChar | TBool | TKeyword | TSymbol), _) when p.bid = q.bid ->
+      List.for_all free args
+    | _ -> free x
+  in
   match e.desc with
   | ELocal q -> q.bid <> sb.Ast.bid (* bare p allowed; bare self-name is not *)
   | ECall (ce, args) ->
@@ -1237,16 +1248,16 @@ and fbip_flow p pidx sb e : bool =
            else free a)
          (List.mapi (fun j a -> (j, a)) args)
      | _ -> free e)
-  | EIf (c, t, f) -> free c && fbip_flow p pidx sb t && fbip_flow p pidx sb f
+  | EIf (c, t, f) -> read c && fbip_flow p pidx sb t && fbip_flow p pidx sb f
   | EDo es ->
     (match List.rev es with
      | last :: rest -> List.for_all free rest && fbip_flow p pidx sb last
      | [] -> true)
   | ELet (bs, body) ->
-    List.for_all (fun (_, x) -> free x) bs && fbip_flow p pidx sb body
+    List.for_all (fun (_, x) -> read x) bs && fbip_flow p pidx sb body
   | EMatchOpt (a, _, x, y) | EDynVec (a, _, x, y) | EDynMap (a, _, x, y)
   | EVariant (a, _, _, x, y) ->
-    free a && fbip_flow p pidx sb x && fbip_flow p pidx sb y
+    read a && fbip_flow p pidx sb x && fbip_flow p pidx sb y
   | _ -> free e
 
 (* Require a known accumulator layout before selecting a builder. *)
@@ -1436,6 +1447,7 @@ and emit_builtin_call ?(call_local = false) b ret name args =
        ((if call_local then "(stack_ [" else "[")
         ^ String.concat "; " (List.map arg_str args)
         ^ (if call_local then "])" else "]"))
+   | "uncons" -> buf_add b ("(Clj_core.Seq.uncons " ^ as_seq (List.hd args) ^ ")")
    | "first" -> buf_add b ("(" ^ "Clj_core.Seq.first" ^ " " ^ as_seq (List.nth args 0) ^ ")")
    | "next" -> buf_add b ("(" ^ sfn "next" ^ " " ^ as_seq (List.nth args 0) ^ ")")
    | "rest" -> buf_add b ("(" ^ sfn "rest" ^ " " ^ as_seq (List.nth args 0) ^ ")")
@@ -1570,9 +1582,15 @@ and emit_builtin_call ?(call_local = false) b ret name args =
         (* The key and value representations are independent. *)
         let kt, vt = match repr (t 0) with TMap (k, v) -> k, v | _ -> assert false in
         let key = conv kt (t 1) (a 1) in
+        let api, receiver =
+          match (List.hd args).desc with
+          | ELocal q when Hashtbl.find_opt fbip_params q.bid = Some `Map ->
+            "Lg_rt.mb_", sanitize q.bname ^ "__" ^ string_of_int q.bid
+          | _ -> "Clj_core.Map.", a 0
+        in
         if List.length args = 3 then
-          buf_add b ("(Clj_core.Map.get_or " ^ conv vt (t 2) (a 2) ^ " " ^ a 0 ^ " " ^ key ^ ")")
-        else buf_add b ("(Clj_core.Map.get " ^ a 0 ^ " " ^ key ^ ")")
+          buf_add b ("(" ^ api ^ "get_or " ^ conv vt (t 2) (a 2) ^ " " ^ receiver ^ " " ^ key ^ ")")
+        else buf_add b ("(" ^ api ^ "get " ^ receiver ^ " " ^ key ^ ")")
       | `Seq ->
         if List.length args = 3 then
           buf_add b ("(match Clj_core.Seq.nth_opt " ^ a 0 ^ " " ^ a 1 ^ " with Some v -> v | None -> " ^ a 2 ^ ")")
@@ -1991,8 +2009,8 @@ and emit_builtin_call ?(call_local = false) b ret name args =
      if List.length args = 1 then buf_add b ("(" ^ sfn "repeat" ^ " " ^ a 0 ^ ")")
      else buf_add b ("(" ^ sfn "take" ^ " " ^ a 0 ^ " (" ^ sfn "repeat" ^ " " ^ a 1 ^ "))")
    | "repeatedly" ->
-     if List.length args = 1 then buf_add b ("(" ^ sfn "repeatedly" ^ " (fun () -> " ^ a 0 ^ " ())")
-     else buf_add b ("(" ^ sfn "take" ^ " " ^ a 0 ^ " (" ^ sfn "repeatedly" ^ " (fun () -> " ^ a 1 ^ " ())))")
+     if List.length args = 1 then buf_add b ("(" ^ sfn "repeatedly" ^ " " ^ a 0 ^ ")")
+     else buf_add b ("(" ^ sfn "take" ^ " " ^ a 0 ^ " (" ^ sfn "repeatedly" ^ " " ^ a 1 ^ "))")
    | "cycle" -> buf_add b ("(" ^ sfn "cycle" ^ " " ^ as_seq (List.nth args 0) ^ ")")
    | "interleave" -> buf_add b (realize ret ("(" ^ sfn "interleave" ^ " " ^ as_seq (List.nth args 0) ^ " " ^ as_seq (List.nth args 1) ^ ")"))
    | "map-indexed" -> buf_add b ("(" ^ sfn "map-indexed" ^ " " ^ a 0 ^ " " ^ as_seq (List.nth args 1) ^ ")")
@@ -2268,6 +2286,7 @@ and emit_builtin_value name ty =
   | "inc" -> "(fun x -> x + 1)" | "dec" -> "(fun x -> x - 1)" | "abs" -> "abs"
   | "mod" -> "(fun a b -> a mod b)" | "constantly" -> "(fun x _ -> x)"
   | "cons" -> "(fun x c -> Clj_core.Seq.cons x (" ^ sq 1 ^ " c))"
+  | "uncons" -> "Clj_core.Seq.uncons"
   | "first" -> "(fun c -> Clj_core.Seq.first (" ^ sq 0 ^ " c))"
   | "rest" -> "(fun c -> Clj_core.Seq.rest (" ^ sq 0 ^ " c))"
   | "map" -> "(fun f c -> Clj_core.Seq.map f (" ^ sq 1 ^ " c))"
@@ -2350,6 +2369,7 @@ let rec ocaml_ty t =
   | TSet u -> paren_ty (ocaml_ty u) ^ " Clj_core.Set.t"
   | TMap (k, v) -> "(" ^ ocaml_ty k ^ ", " ^ ocaml_ty v ^ ") Clj_core.Map.t"
   | TAtom u -> paren_ty (ocaml_ty u) ^ " Clj_core.Atom.t"
+  | TCon ("Stdlib.bytes", []) -> "bytes"
   | TCon (n, []) -> tcon_name n
   | TCon (n, ts) -> "(" ^ String.concat ", " (List.map ocaml_ty ts) ^ ") " ^ tcon_name n
   | TVar v -> "'a" ^ string_of_int v.id
@@ -2373,6 +2393,7 @@ let ctypes_ty t =
   match Typ.dimp t with
   | TInt -> "Ctypes.int" | TFloat -> "Ctypes.double" | TBool -> "Ctypes.bool"
   | TChar -> "Ctypes.char" | TString -> "Ctypes.string"
+  | TCon ("Stdlib.bytes", []) -> "Ctypes.ocaml_bytes @-> Ctypes.size_t"
   | TUnit -> "Ctypes.void"
   | TOption TString -> "Ctypes.string_opt"
   | TOption (TCon _) -> "Ctypes.(ptr_opt void)"
@@ -2416,6 +2437,18 @@ let emit_ffi b l name args ret sel lib =
       match lib with
       | None -> call
       | Some p -> Printf.sprintf "let lib = Dl.dlopen ~filename:%S ~flags:Dl.[RTLD_NOW] in Foreign.foreign ~from:lib %S (Ctypes.(%s))" p sym sig_s
+    in
+    let rhs =
+      if not (List.mem (TCon ("Stdlib.bytes", [])) args) then rhs
+      else
+        let params = List.mapi (fun i _ -> "arg" ^ string_of_int i) args in
+        let actuals = List.map2 (fun t x ->
+          match t with
+          | TCon ("Stdlib.bytes", []) ->
+            Printf.sprintf "(Ctypes.ocaml_bytes_start %s) (Unsigned.Size_t.of_int (Bytes.length %s))" x x
+          | _ -> x) args params in
+        Printf.sprintf "let call = %s in fun %s -> call %s"
+          rhs (String.concat " " params) (String.concat " " actuals)
     in
     buf_add b (Printf.sprintf "let %s = %s
 " (munge name) rhs)
@@ -2519,39 +2552,6 @@ let emit_def_group b ds =
       ds;
     buf_add b "\n"
 
-let rec refs_in acc e =
-  let acc =
-    match e.desc with
-    | EGlobal (mp, _n, lgn) -> if mp = !cur_mod then lgn :: acc else acc
-    | _ -> acc
-  in
-  match e.desc with
-  | EInt _ | EFloat _ | EBool _ | EChar _ | EStr _ | EKeyword _ | ESymbol _
-  | ENil | ELocal _ | EGlobal _ | EBuiltin _ -> acc
-  | EFun fn -> refs_in acc fn.body
-  | ECall (c, xs) -> List.fold_left refs_in (refs_in acc c) xs
-  | EOCamlCall (c, oas) ->
-    List.fold_left (fun a oa -> refs_in a (oarg_expr oa)) (refs_in acc c) oas
-  | EIf (a, x, y) -> refs_in (refs_in (refs_in acc a) x) y
-  | EDo xs -> List.fold_left refs_in acc xs
-  | ELet (bs, x) -> List.fold_left (fun a (_, ex) -> refs_in a ex) (refs_in acc x) bs
-  | ETuple xs | EVecLit xs | EListLit xs | ESetLit xs -> List.fold_left refs_in acc xs
-  | EMapLit ps -> List.fold_left (fun a (k, v) -> refs_in (refs_in a k) v) acc ps
-  | EMatchOpt (a, _, x, y) | EDynVec (a, _, x, y) | EDynMap (a, _, x, y) ->
-    refs_in (refs_in (refs_in acc a) x) y
-  | EUnbox (a, _) | EUnboxOpt (a, _) | EBox a | EOcamlGet (a, _) -> refs_in acc a
-  | EOpt (Some a) -> refs_in acc a
-  | EOpt None -> acc
-  | EVariant (a, _, _, x, y) -> refs_in (refs_in (refs_in acc a) x) y
-  | ETry (b', c, f) ->
-    let acc = refs_in acc b' in
-    let acc =
-      (match c with
-       | Some (CatchAll (_, h) | CatchPat (_, _, h)) -> refs_in acc h
-       | None -> acc)
-    in
-    (match f with Some fe -> refs_in acc fe | None -> acc)
-
 (* Split a run of fn defs into binding groups: only defs that reach each
    other transitively (a real recursion cycle, self-loops included) need one
    `let rec .. and ..`; everything else is emitted as plain `let`, which is
@@ -2571,7 +2571,7 @@ let rec measure_refs acc f =
 let fn_groups (ds : topdef list) : (bool * topdef list) list =
   let names = List.map (fun d -> d.tname) ds in
   let tbl = Hashtbl.create 16 in
-  List.iter (fun d -> Hashtbl.replace tbl d.tname (refs_in [] d.texpr @ (match d.tterm with Some es -> List.fold_left measure_refs [] es | None -> []))) ds;
+  List.iter (fun d -> Hashtbl.replace tbl d.tname (global_refs !cur_mod d.texpr @ (match d.tterm with Some es -> List.fold_left measure_refs [] es | None -> []))) ds;
   (* transitive refs of n, restricted to names in this run. Plain DFS —
      a shared visited set per call; no memo (a memoized result would be
      poisoned by whichever ancestors happened to be on the DFS path). *)

@@ -207,20 +207,6 @@ let qualify_tcon n =
   if String.contains n '.' || !cur_unit_path = "" then flat_path n
   else flat_path (!cur_unit_path ^ "." ^ n)
 
-(* relative dotted names inside a cmi bind against the enclosing unit's
-   parent scope first: `Net.t` inside `Eio.Stdenv`'s signature means
-   `Eio.Net.t` (a sibling submodule), not a top-level `Net` unit.
-   Paths already starting `X__` are absolute wrapped-unit spellings. *)
-let qualify_rel_tcon n =
-  let abs = match String.index_opt n '.' with
-    | Some i -> i >= 2 && String.sub n (i - 2) 2 = "__"
-    | None -> false
-  in
-  match String.rindex_opt !cur_unit_path '.' with
-  | Some i when String.contains n '.' && not abs ->
-    flat_path (String.sub !cur_unit_path 0 i ^ "." ^ n)
-  | _ -> qualify_tcon n
-
 (* descend nested-module segments of a modpath through Sig_module decls
    (Mty_signature), following Mty_alias through the aliased unit's cmi.
    Naming tracks the actual unit read ("Eio__core__.Switch") rather than
@@ -289,6 +275,23 @@ let manifest_decl path =
                   | _ -> None))
                items)))
 
+(* A local path in a signature may name a nested module (Rc.t in
+   Sqlite3) or a sibling (Net.t in Eio.Stdenv). Persistent paths already
+   carry the defining unit. Resolve local paths from the inside out. *)
+let resolve_decl p n =
+  let absolute () = let q = qualify_tcon n in q, manifest_decl q in
+  let rec search scope =
+    let path = flat_path (scope ^ "." ^ n) in
+    match manifest_decl path with
+    | Some _ as decl -> path, decl
+    | None ->
+      (match String.rindex_opt scope '.' with
+       | Some i -> search (String.sub scope 0 i)
+       | None -> absolute ())
+  in
+  if not (String.contains n '.') || Ident.persistent (Path.head p)
+  then absolute () else search !cur_unit_path
+
 let rec ty_of_te ?(depth = 0) ?(subst = []) ?(nested = false) te : ty =
   match Types.get_desc te with
   (* An OCaml arrow chain `a -> b -> r` is the same function as lg's
@@ -342,6 +345,9 @@ let rec ty_of_te ?(depth = 0) ?(subst = []) ?(nested = false) te : ty =
      | "string", [] -> TString
      | "char", [] -> TChar
      | "unit", [] -> TUnit
+     | "int64", [] -> TCon ("Int64.t", [])
+     | "int32", [] -> TCon ("Int32.t", [])
+     | "nativeint", [] -> TCon ("Nativeint.t", [])
      | "bytes", [] -> TCon ("Stdlib.bytes", [])
        (* opaque handle — lg strings are immutable; convert via
           Bytes.to_string / Bytes.of_string *)
@@ -382,14 +388,7 @@ let rec ty_of_te ?(depth = 0) ?(subst = []) ?(nested = false) te : ty =
      (* expand a transparent manifest alias (Stdlib__String.t = string);
         on failure fall through to an opaque handle *)
      | _ when depth < 8 ->
-       let q = qualify_tcon n and qr = qualify_rel_tcon n in
-       let qn, decl =
-         if qr <> q then
-           match manifest_decl qr with
-           | Some _ as d -> (qr, d)
-           | None -> (q, manifest_decl q)
-         else (q, manifest_decl q)
-       in
+       let qn, decl = resolve_decl p n in
        (match decl with
         | Some ({ Types.type_manifest = Some m; type_params = ps; _ },
                 naming) ->

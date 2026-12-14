@@ -164,3 +164,39 @@ type cop =
   | CPush of expr | CSet of expr * expr | CUpd of expr * expr | CPop | CExt of expr
   | CPut of expr * expr | CDrop of expr | CUpdMap of expr * expr | CPair of expr | CMExt of expr
   | CAdd of expr | CDel of expr | CSExt of expr
+
+let global_refs module_name e =
+  let rec refs_in acc e =
+    let acc =
+      match e.desc with
+      | EGlobal (mp, _n, lgn) -> if mp = module_name then lgn :: acc else acc
+      | _ -> acc
+    in
+    match e.desc with
+    | EInt _ | EFloat _ | EBool _ | EChar _ | EStr _ | EKeyword _ | ESymbol _
+    | ENil | ELocal _ | EGlobal _ | EBuiltin _ -> acc
+    | EFun fn -> refs_in acc fn.body
+    | ECall (c, xs) -> List.fold_left refs_in (refs_in acc c) xs
+    | EOCamlCall (c, oas) ->
+      List.fold_left (fun a oa -> refs_in a (oarg_expr oa)) (refs_in acc c) oas
+    | EIf (a, x, y) -> refs_in (refs_in (refs_in acc a) x) y
+    | EDo xs -> List.fold_left refs_in acc xs
+    | ELet (bs, x) -> List.fold_left (fun a (_, ex) -> refs_in a ex) (refs_in acc x) bs
+    | ETuple xs | EVecLit xs | EListLit xs | ESetLit xs -> List.fold_left refs_in acc xs
+    | EMapLit ps -> List.fold_left (fun a (k, v) -> refs_in (refs_in a k) v) acc ps
+    | EMatchOpt (a, _, x, y) | EDynVec (a, _, x, y) | EDynMap (a, _, x, y) ->
+      refs_in (refs_in (refs_in acc a) x) y
+    | EUnbox (a, _) | EUnboxOpt (a, _) | EBox a | EOcamlGet (a, _) -> refs_in acc a
+    | EOpt (Some a) -> refs_in acc a
+    | EOpt None -> acc
+    | EVariant (a, _, _, x, y) -> refs_in (refs_in (refs_in acc a) x) y
+    | ETry (b', c, f) ->
+      let acc = refs_in acc b' in
+      let acc =
+        (match c with
+         | Some (CatchAll (_, h) | CatchPat (_, _, h)) -> refs_in acc h
+         | None -> acc)
+      in
+      (match f with Some fe -> refs_in acc fe | None -> acc)
+  in
+  refs_in [] e

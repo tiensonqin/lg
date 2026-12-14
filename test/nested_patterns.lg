@@ -1,0 +1,18 @@
+(:require [ocaml.List :as lists] [_index :as idx])
+(defvariant value (refval [n int]) (wrap [v value]) (pair [a value] [b value]))
+(def seen (atom 0))
+(defn classify [v]
+  (match (do (swap! seen inc) v)
+    (Some (refval 7)) 1
+    (Some (wrap (refval x))) x
+    (Some (pair (refval 9) (refval x))) x
+    (Some _) 2
+    None 0))
+(println (classify (Some (refval 7))) (classify (Some (refval 8)))
+         (classify (Some (wrap (refval 4)))) (classify None)
+         (classify (Some (pair (refval 9) (refval 3)))) @seen)
+(println (match (Some idx/avet) (Some idx/eavt) "wrong" (Some idx/avet) "ok" _ "missing"))
+(defn list-size [xs]
+  (match xs '() 0 (cons _ rest) (inc (list-size rest))))
+(println (list-size (lists/rev '(1 2 3))))
+(println (match '(4 5) (cons 4 (cons x '())) x _ 0))

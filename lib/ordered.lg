@@ -1,0 +1,48 @@
+;; Keys compare with OCaml String.compare (unsigned byte order).
+(ns ordered
+  (:require [ocaml.Bytes :as bytes]
+            [ocaml.String :as text]
+            [ocaml.Int64 :as i64]
+            [ocaml.Stdlib :as std]))
+
+(defn int-key
+  "Encode a signed machine integer as eight big-endian bytes with the sign bit flipped."
+  [value]
+  (let [buf (bytes/create 8)]
+    (bytes/set_int64_be buf 0 (i64/logxor (i64/of_int value) i64/min_int))
+    (bytes/to_string buf)))
+
+(defn read-int
+  "Read one int-key. Reject truncated keys and values outside the host integer range."
+  [key]
+  (if (= 8 (text/length key))
+    (let [v (i64/logxor (text/get_int64_be key 0) i64/min_int)
+          n (i64/to_int v)]
+      (if (i64/equal v (i64/of_int n)) n (std/invalid_arg "ordered int out of range")))
+    (std/invalid_arg "expected eight bytes")))
+
+(defn string-key
+  "Escape NUL as 00 ff and terminate with 00 00. Input is compared bytewise."
+  [s]
+  (str (text/concat "\x00\xff" (text/split_on_char \u0000 s)) "\x00\x00"))
+
+(defn read-string-key
+  "Decode exactly one string-key. Reject trailing data and malformed escapes."
+  [key]
+  (let [end (- (text/length key) 2)
+        buf (bytes/create (text/length key))
+        copy (fn go [i j]
+               (if (= i end)
+                 (if (= (text/sub key i 2) "\x00\x00")
+                   (bytes/sub_string buf 0 j)
+                   (std/invalid_arg "missing key terminator"))
+                 (if (> i end)
+                   (std/invalid_arg "truncated key")
+                   (let [c (text/get key i)]
+                     (bytes/set buf j c)
+                     (if (= c \u0000)
+                       (if (= (text/get key (inc i)) \u00ff)
+                         (go (+ i 2) (inc j))
+                         (std/invalid_arg "invalid key escape"))
+                       (go (inc i) (inc j)))))))]
+    (copy 0 0)))

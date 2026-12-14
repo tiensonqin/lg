@@ -1,0 +1,1 @@
+(ffi get-data [:int] :blob {:native "get_data"})

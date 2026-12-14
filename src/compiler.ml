@@ -371,6 +371,10 @@ let compile_path ~(roots : string list) ?(target = Reader.TNative) ?(anf = true)
   let visited : (string, unit) Hashtbl.t = Hashtbl.create 16 in
   let order : Ast.modl list ref = ref [] in
   let rec load file =
+    try load_module file with Stack_overflow ->
+      raise (Compile_error ({file; line = 1; col = 1},
+        "compiler stack exhausted. Split deeply nested forms or annotate recursive helpers"))
+  and load_module file =
     let file = if Filename.is_relative file then Filename.concat (Sys.getcwd ()) file else file in
     if not (Hashtbl.mem visited file) then begin
       Hashtbl.add visited file ();
@@ -438,6 +442,7 @@ let compile_path ~(roots : string list) ?(target = Reader.TNative) ?(anf = true)
             if imp then
               Hashtbl.replace Infer.module_implicits rn [ (n, sch.sty) ]
           | LVariant (vname, ptys, cs) ->
+            Hashtbl.replace Infer.all_type_mods vname ocaml_m;
             let ret = Typ.TCon (vname, ptys) in
             List.iter
               (fun (c, flds) ->

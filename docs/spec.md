@@ -18,7 +18,10 @@ language manipulates.
   `\formfeed`; `\uXXXX` up to byte range — `read_char` rejects
   code points > 255).
 - **Strings**: `"…"` with escapes `\n \t \r \\ \" \b \f`.
-  Unterminated strings and unknown escapes are reader errors.
+  Use `\xHH` for one byte and `\uHHHH` for a Unicode code unit.
+  A valid surrogate pair encodes one scalar. Unicode escapes produce
+  UTF-8. Hex escapes preserve bytes, including NUL and invalid UTF-8.
+  Malformed escapes and unpaired surrogates produce E201.
 - **Symbols**: `name`, `ns/name`, `alias/fn`. Delimiters are
   whitespace, `,`, `()[]{}`, `"`, `;`, `'`, `` ` ``, `~`, `^`, `@`.
 - **Keywords**: `:name`, `:ns/name` — self-evaluating; also callable
@@ -78,9 +81,11 @@ Macros cannot appear in `.lgi` (expansion needs source).
 
 **`declare`.** `(declare n)` or `(declare ^T n)` — exactly one
 symbol — registers a monomorphic forward signature so bodies can
-call later-defined globals (mutual recursion). Emit groups
-consecutive function tops into `let rec .. and ..` so declared
-calls resolve inside the rec group. Declaring a name that is never
+call later-defined globals (mutual recursion). A function can refer
+to a declared function across an intervening value or effect.
+Initializers stay in source order. Missing definitions and initializers
+that need a deferred binding are errors during checking.
+Declaring a name that is never
 forward-referenced can pin an over-specific type — declare only
 what is needed.
 
@@ -103,6 +108,7 @@ mutual recursion), `test/_privdep.lg`+`.lgi` (private surface).
 | `when` | `(when c e…)` | `(if c (do e…) ())` |
 | `and`/`or` | short-circuit | `false` falsy, non-`()` truthy; a literal `()` operand is E101 |
 | `cond` | `(cond c1 e1 c2 e2 … (:else en))` | nested `if`; `:else` keyword terminates |
+| `with-open` | `(with-open [resource acquire close] body…)` | Acquire once and evaluate `(close resource)` in `finally`. Consume dependent sequences inside the scope. |
 | `try` | `(try body… (catch e h…) (catch (Ctor a…) h…) (finally f…))` | OCaml exceptions; symbol `e` binds an opaque `exn` handle, a `(Ctor a…)` pattern is an OCaml `with` match (non-match re-raises); result = join(body, handler); finally's value is discarded |
 | `quote` | `'form` | literal data |
 | `syntax-quote` | `` `form `` | template for macros (§5) |
@@ -156,6 +162,28 @@ patterns), `should_fail/try_{join,binder,throw_type,pat}`.
 edges), `test/lispi.lg` (large program exercising all of the
 above).
 
+**Stateful sequences.** Calling first and rest separately on the same
+SQLite cursor can consume two rows. Use `(uncons xs)` to pull one item.
+Its result has type `(option (tuple T (seq T)))`. On success continue
+with the returned tail. Use `reduce` for a full pass.
+
+```clojure
+(with-open [rows (open-cursor db) close-cursor]
+  (if-let [p (uncons (cursor-seq rows))]
+    (process (nth p 0) (nth p 1))
+    (empty-result)))
+```
+
+The binding scopes one resource. Nest forms to close several resources
+in reverse order. Acquisition failure skips cleanup. Early return and
+exceptions run cleanup once. There is no static lifetime check.
+Use `(repeatedly f)` or `(repeatedly n f)` for a lazy producer with a
+zero-argument or unit-argument callback. The element type is its result.
+[stream.lg](../lib/stream.lg) provides `(merge-sorted cmp left right)`
+for two sorted sequences with an integer comparator. It buffers at most
+one head per input and preserves duplicates, choosing the left on ties.
+The caller owns both inputs. These host operations target native OCaml.
+
 ## 4. Type system
 
 **Derived functions.** The compiler embeds [core.lg](../lib/core.lg) and
@@ -180,6 +208,14 @@ keyword symbol unit any`, `(vec T) (list T) (seq T) (map K V)
 (set T) (atom T) (option T) (tuple T…)`, `(fn [argtys…] ret)`, a
 `defvariant`/`extern-type`/`defrecord` name, and type variables —
 a bare one-character symbol or a `'`-prefixed symbol (`'a`, `x`).
+
+For a variant defined by a required LG module, `alias/type-name`
+checks the owning module. For an imported opaque OCaml type, use a
+public path such as `Buffer.t` or the required alias (`b/t` or `b.t`).
+A nested module such as `Sqlite3.Rc` can provide nullary patterns like
+`rc/ROW`. At an OCaml call site a callback of type `unit -> t` accepts
+both `(fn [] ...)` and `(fn [_] ...)`. See the [host type tests](../test/host_types.lg)
+and the [SQLite query](../test/downstream/sqlite.lg).
 
 **Type variables.** Occurrences of a variable within one annotation share
 a unification variable. The body may constrain it. Unconstrained variables
@@ -212,13 +248,16 @@ Unifying `any` with a composite seals its unresolved components to
 dynamic receiver. Indexed `get` requires a known collection type.
 Use `nth` for positional access to a dynamic sequence.
 
-**Option joins.** `if`/`match` arms unify via `join_branches`:
-`unit` against a concrete `t` widens to `(option t)` with
-`Some`/`None` emitted per arm; `any` wins and non-`any` arms are
-`EBox`-boxed to `dyn`; equal types pass through. `(if c x)` is
-`(option <x>)`. There is no `nil` literal: `()` is `unit` and
-`None` is the absent option — `(let [x (cond … :else ())])` produces an option the
-type checker tracks — `(+ x 1)` on it is a static E101. A `unit`
+**Option joins.** In `if`, `if-let` and `try`, a `unit` branch
+opposite a concrete value widens to an option. The unit arm still
+runs its effects. Two unit arms keep `unit`. An unconstrained recursive
+result or an independent polymorphic host result such as
+`Stdlib.invalid_arg` can specialize to `unit` before widening. An
+ordinary unconstrained parameter keeps the option behavior.
+A lazy sequence paired with an empty vector or list keeps its sequence
+representation in either order, including in `match`. A dynamic arm
+selects `any` and other arms are boxed. `None` is the absent option.
+A `unit`
 value is not a condition operand: `(if () …)` is E101; truthiness
 is `bool`/`dyn` only.
 
@@ -226,10 +265,13 @@ is `bool`/`dyn` only.
 keyword/`()`), `_`/symbol (bind), `[p…]` vectors (count-guard +
 destructure), `{…}` map patterns, `(Some p)`/`None` on options,
 variant ctor patterns `(ctor p…)` and bare 0-field ctors —
-including `ns/ctor` qualification. **Edge**: variant pattern
-fields are *flat symbols or `_` only* — nested ctor patterns like
-`(vcons (vsym p) ps)` are E100; write staged matches. Vector
-patterns may end `& r` (§3). Non-exhaustive matches on known
+including `ns/ctor` qualification. Typed options and variants support
+nested constructors, bindings, wildcards and literal tests. For example,
+`(Some (refval 7))` falls through to the next arm on a different integer.
+Match a typed OCaml or LG list with `'()` or `(cons head tail)`. A sequence
+requires `uncons`. The native backend evaluates the scrutinee once and
+shares each remaining group of arms across nested failures.
+Vector patterns may end `& r` (§3). Non-exhaustive matches on known
 variant/option/bool scrutinees warn W401/W402; missing arms fall
 through to a runtime `no_match` failure.
 
@@ -375,7 +417,7 @@ not in scope — `(join …)` is E102 with a `did you mean` hint.
   and constant-fold statically (`fn?` is always `false` —
   functions are never boxed). Numeric `zero? pos? neg? even? odd?`
   unbox `any` via `as_int`/`as_float`.
-- **Collections**: `count nth first rest next second nthrest conj
+- **Collections**: `count nth first uncons rest next second nthrest conj
   cons assoc dissoc get req! get-in keys vals select-keys merge update
   update-in assoc-in contains? empty? seq vec list set zipmap
   into` — see the dispatch matrix below and `test/parity.lg` for
@@ -587,7 +629,9 @@ wasm reject them with E100): `src/ocaml_sig.ml` reads installed
 a foreign symbol. Selects: `:native` resolves a C symbol via
 ctypes in the process image; `:ocaml` emits a typed `external`;
 `:js` (melange only). `(extern-type n)` declares the opaque
-handle type for `rettype`/arg positions.
+handle type for `rettype`/arg positions. A `:blob` argument uses OCaml
+bytes and expands to a pointer plus its byte length for `:native`.
+Only `:ocaml` can return a blob. See [binary arguments](ffi.md#binary-arguments).
 
 **`.cljc`**: reader conditionals `#?`/`:native`/`:js`/`:default`
 (§1) select code per backend at read time.
@@ -610,6 +654,7 @@ prelude + one OCaml `module X` per lg module), `lg build`
 (emits then compiles; default `ocamlopt` native, `--byte` for
 `ocamlc` bytecode — ~3x faster cold, ~5x faster relink, runtime
 3–10x slower; dev-loop tool), `lg modes` (mode report),
+`lg symbols` (native name prefixes, LG names and locations in TSV),
 `lg fmt` (canonical layout), `lg repl` (per-line rebuild, ~1s),
 `lg lsp`, `lg deps`/`init`/`doc`/`lgi`/`version`. Flags: `-I dir`
 include roots, `-o` output (`lg build -o` requires the output

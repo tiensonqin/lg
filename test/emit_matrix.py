@@ -62,6 +62,9 @@ CALLS = [
     # collection inspection
     ("empty?", "{v}", "{l}", "{st}", "{m}", "{s}", "{a}"),
     ("count", "{v}", "{l}", "{st}", "{m}", "{s}", "{a}"),
+    ("uncons", "{v}", "{l}", "{st}", "{m}", "{s}", "(range 3)", "{a}"),
+    ("repeatedly", "(fn [] 2)", "3 (fn [] 4)", "3 (fn [_] 4)", "3 4"),
+    ("with-open", "[x 3 (fn [_] ())] x", "[x 3] x"),
     ("first", "{v}", "{l}", "{st}", "{s}", "{a}"),
     ("second", "{v}", "{l}", "{a}"),
     ("last", "{v}", "{l}", "{a}"),

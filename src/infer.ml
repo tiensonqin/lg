@@ -27,10 +27,11 @@ type ctx = {
   modl : modl;
   globals : globals;
   mutable env : env;
+  mutable self_results : ty list;
   mutable implicits : (ty * (unit -> expr)) list;  (* implicit dicts, innermost first *)
   mimplicits : (string * ty) list ref;           (* exported implicit defs of this module *)
   externs : (string, unit) Hashtbl.t;            (* (extern-type n) declared in this module *)
-  declared : (string, ty) Hashtbl.t;             (* (declare n) forward decls for mutual recursion *)
+  declared : (string, ty * loc) Hashtbl.t;             (* (declare n) forward decls for mutual recursion *)
   variants : (string, vctor) Hashtbl.t;          (* defvariant ctor name -> info *)
   vtypes : (string, string list) Hashtbl.t;      (* defvariant type name -> ctor names *)
   multi_arity : (string, unit) Hashtbl.t;        (* multi-arity defn names — value use is a static error *)
@@ -145,7 +146,37 @@ let ocaml_mod_of_ns ns =
 let primitive_type_names =
   [ "int"; "float"; "bool"; "char"; "string"; "keyword"; "symbol"; "unit"; "nil"; "any" ]
 
-let ty_of_form ?(tbl = Hashtbl.create 7) f : ty =
+(* defvariant type name -> ocaml module that declares it; used by emit to
+   qualify cross-module type references *)
+let all_type_mods : (string, string) Hashtbl.t = Hashtbl.create 8
+
+let annotation_name ctx loc name =
+  let host path field =
+    match Ocaml_sig.manifest_decl (path ^ "." ^ field) with
+    | Some (_, owner) -> Ocaml_sig.flat_path owner ^ "." ^ field
+    | None -> type_error loc ("unknown OCaml type " ^ name)
+  in
+  match String.index_opt name '/' with
+  | Some i ->
+    let alias = String.sub name 0 i in
+    let field = String.sub name (i + 1) (String.length name - i - 1) in
+    (match List.assoc_opt alias !(ctx.oaliases) with
+     | Some path -> host path field
+     | None ->
+       (match List.assoc_opt alias ctx.modl.requires, Hashtbl.find_opt all_type_mods field with
+        | Some ns, Some owner when ocaml_mod_of_ns ns = owner -> field
+        | _ -> type_error loc ("unknown qualified type " ^ name)))
+  | None ->
+    match String.rindex_opt name '.' with
+    | Some i ->
+      let path = String.sub name 0 i in
+      (match List.find_opt (fun (a, p) -> a = path || p = path) !(ctx.oaliases) with
+       | Some (_, resolved) -> host resolved (String.sub name (i + 1) (String.length name - i - 1))
+       | None -> name)
+    | None -> name
+
+let ty_of_form ?ctx ?(tbl = Hashtbl.create 7) f : ty =
+  let nominal n = match ctx with None -> n | Some c -> annotation_name c (atom_loc f) n in
   let rec go = function
     | Quote (l, Atom (_, Symbol s)) -> go (Atom (l, Symbol ("'" ^ s)))
     | Atom (_, Symbol s) ->
@@ -162,7 +193,7 @@ let ty_of_form ?(tbl = Hashtbl.create 7) f : ty =
          (match Hashtbl.find_opt tbl v with
           | Some t -> t
           | None -> let t = fresh_var () in Hashtbl.replace tbl v t; t)
-       | v -> TCon (v, []))
+       | v -> TCon (nominal v, []))
     | List (_, [ t ]) -> go t  (* parenthesized type: (any), (my-record) *)
     | List (_, [ Atom (_, Symbol "vec"); t ]) -> TVec (go t)
     | List (_, [ Atom (_, Symbol "list"); t ]) -> TList (go t)
@@ -181,7 +212,7 @@ let ty_of_form ?(tbl = Hashtbl.create 7) f : ty =
         | _ -> raise (Type_error (atom_loc f, "malformed (fn [...] ret) type"))
       in
       TFun (List.map go (Array.to_list args), ret)
-    | List (_, Atom (_, Symbol n) :: ts) -> TCon (n, List.map go ts)
+    | List (_, Atom (_, Symbol n) :: ts) -> TCon (nominal n, List.map go ts)
     | bad -> raise (Type_error (atom_loc bad, "unsupported type expression"))
   in
   go f
@@ -189,10 +220,10 @@ let ty_of_form ?(tbl = Hashtbl.create 7) f : ty =
 (* scan a form's metadata for `^:implicit` / `^{:implicit T}`:
    None = not implicit, Some None = implicit (key = inferred type),
    Some (Some t) = implicit (key = declared T) *)
-let rec implicit_ann f : ty option option =
+let rec implicit_ann ctx f : ty option option =
   match f with
   | Meta (_, m, inner) ->
-    (match implicit_ann inner with
+    (match implicit_ann ctx inner with
      | Some _ as r -> r
      | None ->
        (match m with
@@ -207,15 +238,15 @@ let rec implicit_ann f : ty option option =
                kvs
            with
            | Some (Atom (_, Bool true)) | None -> Some None
-           | Some tf -> Some (try Some (ty_of_form tf) with Type_error _ | Err.E _ -> None))
+           | Some tf -> Some (try Some (ty_of_form ~ctx tf) with Type_error _ | Err.E _ -> None))
         | _ -> None))
   | _ -> None
 
 (* Split metadata attached to a form.
    Returns (mode_hint, type_annotation option, inner form). *)
-let rec split_meta = function
+let rec split_meta ctx = function
   | Meta (_, m, f) ->
-    let mh, ta, inner = split_meta f in
+    let mh, ta, inner = split_meta ctx f in
     let mh' =
       match m with
       | Atom (_, Keyword "local") -> Some Local
@@ -229,10 +260,10 @@ let rec split_meta = function
       | None ->
         (match m with
          | Atom (_, Keyword k) when List.mem k primitive_type_names ->
-           (try Some (ty_of_form (Atom (no_loc, Symbol k)))
+           (try Some (ty_of_form ~ctx (Atom (no_loc, Symbol k)))
             with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
-         | Atom (_, Symbol _) -> (try Some (ty_of_form m) with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
-         | List _ -> (try Some (ty_of_form m) with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
+         | Atom (_, Symbol _) -> (try Some (ty_of_form ~ctx m) with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
+         | List _ -> (try Some (ty_of_form ~ctx m) with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
          | Map (_, kvs) ->
            List.iter
              (fun (k, _) ->
@@ -244,7 +275,7 @@ let rec split_meta = function
            (match
               List.find_map (fun (k, v) -> match k with Atom (_, Keyword "sig") -> Some v | _ -> None) kvs
             with
-            | Some sigf -> (try Some (ty_of_form sigf) with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
+            | Some sigf -> (try Some (ty_of_form ~ctx sigf) with Type_error (ml, msg) -> type_error ml msg | Err.E _ as e -> raise e)
             | None -> None)
          | _ -> None)
     in
@@ -313,6 +344,7 @@ let () =
   reg "constantly" (fun () -> let a = v () and b = v () in f [ a ] (f [ b ] a));
   (* lists *)
   reg "list" (fun () -> let a = v () in f [ a ] (TList a));
+  reg "uncons" (fun () -> let a = v () in f [ TSeq a ] (TOption (TTuple [a; TSeq a])));
   reg "cons" (fun () -> let a = v () in f [ a; TSeq a ] (TSeq a));
   reg "tuple" (fun () -> f [ v () ] TUnit);  (* variadic; real typing in the special arm *)
   reg "concat" (fun () -> let a = v () in f [ TList a; TList a ] (TList a));
@@ -458,7 +490,7 @@ let is_numeric_op = function "+" | "-" | "*" | "/" | "+." | "-." | "*." | "/." -
 let is_cmp_op = function "<" | "<=" | ">" | ">=" -> true | _ -> false
 
 let is_special_builtin = function
-  | "first" | "next" | "rest" | "seq" | "get" | "nth" | "conj" | "assoc"
+  | "first" | "uncons" | "next" | "rest" | "seq" | "get" | "nth" | "conj" | "assoc"
   | "dissoc" | "map" | "filter" | "reduce" | "mapv" | "filterv" | "into"
   | "apply" | "kw-get" | "req!" | "contains?" | "empty?" | "count" | "range" | "int" | "float" | "name"
   | "take" | "drop" | "cons" | "tuple"
@@ -487,7 +519,7 @@ let value_builtin_ok name =
   | "abs" | "atom" | "conj" | "cons"
   | "constantly" | "count" | "cycle" | "dec" | "dedupe" | "deref" | "distinct" | "doall"
   | "dorun" | "drop" | "drop-while" | "empty?" | "every?" | "exit"
-  | "file-exists?" | "filter" | "filter-map" | "first" | "fold"
+  | "file-exists?" | "filter" | "filter-map" | "first" | "uncons" | "fold"
   | "identity" | "inc" | "interleave"
   | "iterate" | "keep" | "keys"
   | "map" | "map-indexed" | "mapcat" | "max" | "min" | "mod"
@@ -510,10 +542,6 @@ let last xs = List.nth xs (List.length xs - 1)
    constructors for match exhaustiveness and emit *)
 let all_variants : (string, vctor) Hashtbl.t = Hashtbl.create 16
 let all_vtypes : (string, string list) Hashtbl.t = Hashtbl.create 8
-(* defvariant type name -> ocaml module that declares it; used by emit to
-   qualify cross-module type references *)
-let all_type_mods : (string, string) Hashtbl.t = Hashtbl.create 8
-
 let register_variant_mod ocaml_mod c sch nfields =
   Hashtbl.replace all_variants c { vc_ocaml = ocaml_mod ^ "." ^ String.capitalize_ascii (munge c); vc_scheme = sch; vc_nfields = nfields }
 
@@ -583,14 +611,59 @@ let rec check_conversion loc expected actual =
     List.iter2 check ts ps; check r t
   | _ -> ()
 
+(* Defining a function is pure. Delay its binding until all its dependencies
+   are available, keeping initializers and effects in their original order.
+   Each slot is a run of functions before a non-function top-level form. *)
+let order_declarations m declared =
+  let slots = Hashtbl.create 32 and functions = ref [] and barriers = ref [] in
+  let slot = ref 0 in
+  List.iter (function
+    | TDef d when d.tis_fn ->
+      Hashtbl.add slots d.tname !slot;
+      functions := (d, global_refs m.ocaml_name d.texpr) :: !functions
+    | top ->
+      barriers := top :: !barriers;
+      incr slot;
+      (match top with TDef d -> Hashtbl.add slots d.tname !slot | _ -> ())) m.tops;
+  Hashtbl.iter (fun n (_, l) ->
+    if not (Hashtbl.mem slots n) then
+      type_error l ("missing definition for declared name " ^ n)) declared;
+  let available n = Option.value (Hashtbl.find_opt slots n) ~default:0 in
+  let changed = ref true in
+  while !changed do
+    changed := false;
+    List.iter (fun (d, deps) ->
+      let old = available d.tname in
+      let next = List.fold_left (fun at n -> max at (available n)) old deps in
+      if next > old then (Hashtbl.replace slots d.tname next; changed := true))
+      !functions
+  done;
+  let runs = Array.make (!slot + 1) [] in
+  List.iter (fun (d, _) ->
+    let i = available d.tname in
+    runs.(i) <- TDef d :: runs.(i)) !functions;
+  List.iteri (fun i top ->
+    let check e =
+      List.iter (fun n ->
+        if available n > i then
+          type_error e.loc ("initializer uses " ^ n ^ " before its dependencies are defined"))
+        (global_refs m.ocaml_name e)
+    in
+    (match top with TDef d -> check d.texpr | TEffect e -> check e | _ -> ());
+    runs.(i) <- runs.(i) @ [top]) (List.rev !barriers);
+  m.tops <- List.concat (Array.to_list runs)
+
 let rec infer_program (forms : form list) (mname : string) (path : string) (globals : globals) : modl =
   let m = { mname; ocaml_name = ocaml_mod_of_ns mname; mpath = path; requires = []; tops = []; effects = []; iface_only = false; uses_ctypes = false } in
   let variants = Hashtbl.create 16 and vtypes = Hashtbl.create 8 in
   Hashtbl.iter (Hashtbl.replace variants) all_variants;
   Hashtbl.iter (Hashtbl.replace vtypes) all_vtypes;
-  let ctx = { modl = m; globals; env = []; implicits = []; mimplicits = ref []; externs = Hashtbl.create 7; declared = Hashtbl.create 7; variants; vtypes; multi_arity = Hashtbl.create 7; oaliases = ref []; orefes = ref [] } in
-  List.iter (infer_top ctx) forms;
+  let ctx = { modl = m; globals; env = []; self_results = []; implicits = []; mimplicits = ref []; externs = Hashtbl.create 7; declared = Hashtbl.create 7; variants; vtypes; multi_arity = Hashtbl.create 7; oaliases = ref []; orefes = ref [] } in
+  List.iter (fun form ->
+    try infer_top ctx form with Stack_overflow ->
+      type_error (atom_loc form) "type inference exhausted the stack. Add a type annotation or split this definition") forms;
   check_global_names m.tops;
+  if Hashtbl.length ctx.declared > 0 then order_declarations m ctx.declared;
   check_representations m;
   if !(ctx.mimplicits) <> [] then
     Hashtbl.replace module_implicits mname (List.rev !(ctx.mimplicits));
@@ -720,11 +793,11 @@ and infer_top ctx f =
       match declf with
       | Atom (_, Symbol n) -> (n, fresh_var ())
       | Meta (_, _, Atom (_, Symbol n)) as mf ->
-        let _, ta, _ = split_meta mf in
+        let _, ta, _ = split_meta ctx mf in
         (n, match ta with Some t -> t | None -> fresh_var ())
       | _ -> type_error l "declare expects a symbol"
     in
-    Hashtbl.replace ctx.declared n ty;
+    Hashtbl.replace ctx.declared n (ty, l);
     register_global ctx n (mono ty) false
   | List (l, Atom (_, Symbol "defvariant") :: namef :: ctors0) ->
     let vdoc, ctors =
@@ -745,7 +818,7 @@ and infer_top ctx f =
     let tvars = List.map (fun p -> let t = fresh_var () in Hashtbl.replace tbl p t; t) params in
     let ret = TCon (vname, tvars) in
     let field_of = function
-      | Vector (_, [| Atom (_, Symbol fnm); tf |]) -> (fnm, ty_of_form ~tbl tf)
+      | Vector (_, [| Atom (_, Symbol fnm); tf |]) -> (fnm, ty_of_form ~ctx ~tbl tf)
       | _ -> type_error l "variant fields must be [name type] vectors"
     in
     let parsed =
@@ -970,8 +1043,8 @@ and infer_def ctx f =
       match namef with
       | Atom (_, Symbol n) -> (n, None, None, rest, None)
       | Meta (_, _, Atom (_, Symbol n)) as mf ->
-        let mh, ta, _ = split_meta mf in
-        (n, mh, ta, rest, implicit_ann mf)
+        let mh, ta, _ = split_meta ctx mf in
+        (n, mh, ta, rest, implicit_ann ctx mf)
       | _ -> type_error l "def requires a name"
     in
     let doc, e = match rest with
@@ -980,6 +1053,7 @@ and infer_def ctx f =
       | _ -> type_error l "malformed def"
     in
     let texpr = infer_expr ctx e in
+    Option.iter (fun (t, _) -> unify l t texpr.ety) (Hashtbl.find_opt ctx.declared name);
     (match ty_ann with Some t -> unify texpr.loc texpr.ety t | None -> ());
     (match imp with Some (Some t) -> unify texpr.loc texpr.ety t | _ -> ());
     check_expr texpr;
@@ -1001,8 +1075,8 @@ and infer_defn ctx f =
       match namef with
       | Atom (_, Symbol n) -> (n, None, None, None, (None, None))
       | Meta (_, _, Atom (_, Symbol n)) as mf ->
-        let mh, ta, _ = split_meta mf in
-        (n, mh, ta, implicit_ann mf, termination_ann mf)
+        let mh, ta, _ = split_meta ctx mf in
+        (n, mh, ta, implicit_ann ctx mf, termination_ann mf)
       | _ -> type_error l "defn requires a name"
     in
     let doc, rest =
@@ -1014,7 +1088,7 @@ and infer_defn ctx f =
     let rest, ty_ann =
       match rest with
       | (Meta _ as mf) :: r ->
-        let _, ta, inner = split_meta mf in
+        let _, ta, inner = split_meta ctx mf in
         (inner :: r, (match ta with Some _ -> ta | None -> ty_ann))
       | r -> (r, ty_ann)
     in
@@ -1030,7 +1104,7 @@ and infer_defn ctx f =
        let saved = ctx.env and saved_imp = ctx.implicits in
        let self_v =
          match Hashtbl.find_opt ctx.declared name with
-         | Some dv -> dv
+         | Some (dv, _) -> dv
          | None -> fresh_var ()
        in
        ctx.env <- (name, { vscheme = mono self_v; vkind = KGlobal (ctx.modl.ocaml_name, munge name); vvariadic = false }) :: ctx.env;
@@ -1045,11 +1119,16 @@ and infer_defn ctx f =
             | _ -> [])
          | None -> []
        in
-       let fe = infer_fn ~hints ctx l (Some name) params body in
+       let result =
+         match Option.map repr ty_ann, repr self_v with
+         | Some (TFun (_, r)), _ -> Some r
+         | _, TFun (_, r) -> Some r
+         | Some TUnit, _ -> Some TUnit
+         | _ -> None
+       in
+       let fe = infer_fn ~hints ?result ctx l (Some name) params body in
        ctx.env <- saved; ctx.implicits <- saved_imp;
        unify l self_v fe.ety;
-       (match Hashtbl.find_opt ctx.declared name with
-        | Some dv -> unify l dv fe.ety | None -> ());
        (match ty_ann with
         | Some t ->
           (match repr t with
@@ -1137,6 +1216,7 @@ and ffi_ty ctx l f : ty =
     | None ->
       (match k with
        | "int" -> TInt | "float" -> TFloat | "bool" -> TBool | "char" -> TChar
+       | "blob" -> TCon ("Stdlib.bytes", [])
        | "string" -> TString | "unit" -> TUnit | "keyword" -> TKeyword
        | "symbol" -> TSymbol | "any" -> TAny | "nil" -> TUnit
        | n when Hashtbl.mem ctx.externs n -> TCon (n, [])
@@ -1148,6 +1228,8 @@ and ffi_ty ctx l f : ty =
         else String.sub k (i + 1) (String.length k - i - 2)
       in
       let args = List.map kw (String.split_on_char ';' inner) in
+      if List.mem (TCon ("Stdlib.bytes", [])) args then
+        type_error l ":blob requires a direct argument or result";
       (match head, args with
        | "option", [ t ] -> TOption t
        | "vec", [ t ] -> TVec t
@@ -1182,7 +1264,7 @@ and infer_ffi ctx l f : top =
     let name, imp =
       match namef with
       | Atom (_, Symbol n) -> (n, None)
-      | Meta (_, _, Atom (_, Symbol n)) as mf -> (n, implicit_ann mf)
+      | Meta (_, _, Atom (_, Symbol n)) as mf -> (n, implicit_ann ctx mf)
       | _ -> type_error l "ffi requires a name"
     in
     let args = List.map (ffi_ty ctx l) (Array.to_list argfs) in
@@ -1233,8 +1315,13 @@ and infer_ffi ctx l f : top =
      | FOcaml _ ->
        if List.length args > 5 then type_error l "ffi :ocaml supports at most 5 arguments";
        if lib <> None then type_error l ":library does not apply to :ocaml ffi"
-     | FNative _ -> ctx.modl.uses_ctypes <- true
+     | FNative _ ->
+       if ret = TCon ("Stdlib.bytes", []) then
+         type_error l ":native cannot return :blob without an ownership contract";
+       ctx.modl.uses_ctypes <- true
      | FJs sp ->
+       if List.mem (TCon ("Stdlib.bytes", [])) (ret :: args) then
+         type_error l ":blob requires :ocaml or :native";
        if lib <> None then type_error l ":library does not apply to :js ffi";
        (match sp.jret with
         | JDirect -> ()
@@ -1259,7 +1346,7 @@ and register_global ctx name sch variadic =
   in
   Hashtbl.replace tbl name { gsch = sch; gvar = variadic; gexp = true }
 
-and infer_fn ?(hints = []) ctx l name params body : expr =
+and infer_fn ?(hints = []) ?result ctx l name params body : expr =
   let items = Array.to_list params in
   let rec split acc = function
     | [] -> (List.rev acc, None)
@@ -1271,7 +1358,7 @@ and infer_fn ?(hints = []) ctx l name params body : expr =
   (* non-symbol params destructure into a temp + extra bindings; the
      destructured names see each other only inside the body *)
   let mk_param hint f =
-    let _, ta, inner = split_meta f in
+    let _, ta, inner = split_meta ctx f in
     match inner with
     | Atom (_, Symbol s) ->
       let b = fresh_binder s in
@@ -1279,7 +1366,7 @@ and infer_fn ?(hints = []) ctx l name params body : expr =
                 | Some t, _ -> t
                 | None, Some t -> t
                 | None, None -> fresh_var ());
-      (match implicit_ann f with
+      (match implicit_ann ctx f with
        | Some (Some t) -> b.bty <- TImplicit t
        | Some None -> b.bty <- TImplicit b.bty
        | None -> ());
@@ -1302,13 +1389,16 @@ and infer_fn ?(hints = []) ctx l name params body : expr =
     | Some s -> let b = fresh_binder s in b.bty <- TList (fresh_var ()); Some (s, b)
   in
   let saved = ctx.env and saved_imp = ctx.implicits in
+  let saved_results = ctx.self_results in
   (* named fn self-binding: `(fn f ...) → f` refers to the fn itself *)
   let self_b =
     match name with
     | Some n ->
       let fb = fresh_binder n in
       let rest_ty = (match vbinder with Some (_, vb) -> [ vb.bty ] | None -> []) in
-      fb.bty <- TFun (List.map (fun (_, p) -> p.bty) binders @ rest_ty, fresh_var ());
+      let result = match result with Some t -> t | None -> fresh_var () in
+      ctx.self_results <- result :: saved_results;
+      fb.bty <- TFun (List.map (fun (_, p) -> p.bty) binders @ rest_ty, result);
       ctx.env <- (n, { vscheme = mono fb.bty; vkind = KLocal fb; vvariadic = false }) :: ctx.env;
       Some fb
     | None -> None
@@ -1327,6 +1417,7 @@ and infer_fn ?(hints = []) ctx l name params body : expr =
          destr_jobs)
   in
   let body_es = List.map (infer_expr ctx) body in
+  ctx.self_results <- saved_results;
   ctx.env <- saved; ctx.implicits <- saved_imp;
   let body_e =
     match body_es with
@@ -1398,12 +1489,12 @@ and infer_expr ctx f : expr =
     mk l (TSet (if het then TAny else elem)) (ESetLit es)
   | Quote (l, qf) -> quote_to_expr l qf
   | Meta (l, _, inner) ->
-    let _, ta0, _ = split_meta f in
+    let _, ta0, _ = split_meta ctx f in
     let saved = !strict_ok in
     (match ta0 with Some t when strict_decl t -> strict_ok := true | _ -> ());
     let e = infer_expr ctx inner in
     strict_ok := saved;
-    (match split_meta f with
+    (match split_meta ctx f with
      | _, Some t, _ ->
        (match repr e.ety, repr t with
         | TAny, TAny -> e
@@ -1422,16 +1513,23 @@ and infer_expr ctx f : expr =
 (* variant ctor lookup: bare names consult the module's registry; an
    `ns/ctor` pattern resolves the alias to a module and matches on the
    ctor's emitted OCaml name (<Mod>.<Ctor>) *)
-and find_variant ctx c =
+and find_variant ctx loc c =
   match String.index_opt c '/' with
   | None -> Hashtbl.find_opt ctx.variants c
   | Some i ->
     let ns = String.sub c 0 i and n = String.sub c (i + 1) (String.length c - i - 1) in
-    let target = match List.assoc_opt ns ctx.modl.requires with Some f -> f | None -> ns in
-    let want = ocaml_mod_of_ns target ^ "." ^ String.capitalize_ascii (munge n) in
-    Hashtbl.fold
-      (fun _ vc acc -> match acc with Some _ -> acc | None -> if vc.vc_ocaml = want then Some vc else acc)
-      ctx.variants None
+    match List.assoc_opt ns !(ctx.oaliases) with
+    | Some path ->
+      (match Ocaml_sig.lookup path n with
+       | Some ([], _, rt, true) ->
+         Some {vc_ocaml = path ^ "." ^ n; vc_scheme = mono rt; vc_nfields = 0}
+       | _ -> type_error loc ("expected a nullary OCaml constructor: " ^ c))
+    | None ->
+      let target = match List.assoc_opt ns ctx.modl.requires with Some f -> f | None -> ns in
+      let want = ocaml_mod_of_ns target ^ "." ^ String.capitalize_ascii (munge n) in
+      Hashtbl.fold
+        (fun _ vc acc -> match acc with Some _ -> acc | None -> if vc.vc_ocaml = want then Some vc else acc)
+        ctx.variants None
 
 and infer_symbol ctx l s : expr =
   (* hygiene: a marked symbol (x__h7) resolves as a local binder under its
@@ -1608,6 +1706,14 @@ and infer_call ctx l items : expr =
   | Atom (_, Symbol "cond") :: args -> infer_cond ctx l args
   | Atom (_, Symbol "->") :: x :: steps -> infer_expr ctx (desugar_thread l true x steps)
   | Atom (_, Symbol "->>") :: x :: steps -> infer_expr ctx (desugar_thread l false x steps)
+  | Atom (_, Symbol "with-open") :: Vector (_, [| (Atom (_, Symbol name) as var); init; close |]) :: (_ :: _ as body)
+      when name <> "_" ->
+    let sym n = Atom (l, Symbol n) in
+    let cleanup = List (l, [sym "finally"; List (l, [close; var])]) in
+    let scoped = List (l, sym "try" :: body @ [cleanup]) in
+    infer_let ctx l [|var; init|] [scoped]
+  | Atom (_, Symbol "with-open") :: _ ->
+    type_error l "with-open expects [name acquire close] and a body"
   | Atom (_, Symbol "try") :: forms -> infer_try ctx l forms
   | Atom (_, Symbol "match") :: scrut :: clauses -> infer_match ctx l scrut clauses
   | Atom (_, Symbol "case") :: scrut :: clauses ->
@@ -1642,7 +1748,7 @@ and infer_call ctx l items : expr =
     in
     infer_app ctx l callee args
 
-and join_branches l a b =
+and join_branches ctx l a b =
   (* a unit branch collapsing into an option's `None` must still run its
      side effects (`(if c x (println y))` can't drop the print) — sequence
      it before the literal None. Literal `nil`/`()` has no effects and
@@ -1652,6 +1758,19 @@ and join_branches l a b =
     | ENil | EOpt None -> mk e.loc ty (EOpt None)
     | _ -> mk e.loc ty (EDo [ e; mk e.loc ty (EOpt None) ])
   in
+  (* Recursive calls share their result variable with the enclosing
+     function. Wrapping it here would equate r with option r. A fresh
+     host result independent of all arguments can also be specialized. *)
+  let can_be_unit v e =
+    List.exists (fun t -> match repr t with TVar r -> r.id = v.id | _ -> false) ctx.self_results
+    || match e.desc with
+       | ECall ({desc = EBuiltin "throw"; _}, _) -> true
+       | EOCamlCall (f, _) ->
+         (match repr f.ety with
+          | TFun (ps, _) -> not (List.exists (occurs v) ps)
+          | _ -> false)
+       | _ -> false
+  in
   match repr a.ety, repr b.ety with
   | TAny, TAny -> (TAny, a, b)
   | TAny, _ -> (TAny, a, mk b.loc TAny (EBox b))
@@ -1659,6 +1778,13 @@ and join_branches l a b =
   (* `nil` (unit) against a concrete type widens to option — `(if c x
      nil)` is `(option <t>)`, wrapped as `Some`/`None` at emit. Unit on
      BOTH sides stays unit (e.g. `(if c (pass) (fail))`). *)
+  | TUnit, TVar v when can_be_unit v b -> unify l b.ety TUnit; (TUnit, a, b)
+  | TVar v, TUnit when can_be_unit v a -> unify l a.ety TUnit; (TUnit, a, b)
+  | (TSeq _ as t), _ | _, (TSeq _ as t)
+      when (match a.desc, b.desc with
+            | (EVecLit [] | EListLit []), _ | _, (EVecLit [] | EListLit []) -> true
+            | _ -> false) ->
+    unify l a.ety b.ety; (t, a, b)
   | TUnit, TUnit -> (TUnit, a, b)
   | TOption _, TUnit -> (a.ety, a, unit_to_none a.ety b)
   | TUnit, TOption _ -> (b.ety, unit_to_none b.ety a, b)
@@ -1675,7 +1801,7 @@ and infer_if ctx l c t e =
      type_error ce.loc "unit is not a valid condition — use a bool, or match on (option T)"
    | _ -> ());
   let te = infer_expr ctx t and ee = infer_expr ctx e in
-  let ret, te, ee = join_branches l te ee in
+  let ret, te, ee = join_branches ctx l te ee in
   mk l ret (EIf (ce, te, ee))
 
 and infer_do ctx l body =
@@ -1687,7 +1813,7 @@ and infer_do ctx l body =
    (:kw p) }`. bind_pattern appends (temp/elem) binder pairs and registers
    names in ctx.env. *)
 and bind_pattern ?key_source ctx l pat rhs : (binder * expr) list =
-  let mh, ta, inner = split_meta pat in
+  let mh, ta, inner = split_meta ctx pat in
   (* mode hints are topdef-only — silently dropping them on binders was
      a spec hole, so reject loudly *)
   (match mh with
@@ -1704,7 +1830,7 @@ and bind_pattern ?key_source ctx l pat rhs : (binder * expr) list =
     let pair = bind_one b rhs in
     let sch = value_scheme ctx rhs in
     ctx.env <- (s, { vscheme = sch; vkind = KLocal b; vvariadic = false }) :: ctx.env;
-    (match implicit_ann pat with
+    (match implicit_ann ctx pat with
      | Some key_ann ->
        let key = match key_ann with Some t -> t | None -> b.bty in
        ctx.implicits <- (key, fun () -> mk rhs.loc key (ELocal b)) :: ctx.implicits
@@ -2483,7 +2609,7 @@ and infer_try ctx l forms =
     match catch with
     | Some c ->
       let h = (match c with CatchAll (_, h) -> h | CatchPat (_, _, h) -> h) in
-      let r, b2, h2 = join_branches l body_e h in
+      let r, b2, h2 = join_branches ctx l body_e h in
       let c2 =
         (match c with
          | CatchAll (b, _) -> CatchAll (b, h2)
@@ -2505,7 +2631,7 @@ and infer_if_let ctx l b src body =
   let src_e = infer_expr ctx src in
   let payload = fresh_var () in
   unify src_e.loc src_e.ety (TOption payload);
-  let _, _, inner = split_meta b in
+  let _, _, inner = split_meta ctx b in
   let name = match inner with Atom (_, Symbol s) -> s | _ -> type_error l "if-let binding must be a symbol" in
   let binder = fresh_binder name in
   binder.bty <- payload;
@@ -2517,7 +2643,7 @@ and infer_if_let ctx l b src body =
   let te = infer_expr ctx then_f in
   ctx.env <- saved; ctx.implicits <- saved_imp;
   let ee = infer_expr ctx else_f in
-  let ret, te, ee = join_branches l te ee in
+  let ret, te, ee = join_branches ctx l te ee in
   mk l ret (EMatchOpt (src_e, binder, te, ee))
 
 (* match lowers to a nested if/let chain over existing forms — no new edesc.
@@ -2559,10 +2685,98 @@ and infer_match ctx l scrut clauses =
     | _ -> None
   in
   let scrut_any = match repr se.ety with TAny -> true | _ -> false in
-  let eq_guard le =
-    unify le.loc se.ety le.ety;
-    let ce = mk l (TFun ([ se.ety; se.ety ], TBool)) (EBuiltin (if scrut_any then "dyn-eq" else "=")) in
-    mk l TBool (ECall (ce, [ sref (); le ]))
+  let eq_guard subject le =
+    unify le.loc subject.ety le.ety;
+    let op = match repr subject.ety with TAny -> "dyn-eq" | _ -> "=" in
+    let ce = mk l (TFun ([ subject.ety; subject.ety ], TBool)) (EBuiltin op) in
+    mk l TBool (ECall (ce, [ subject; le ]))
+  in
+  let simple = function
+    | Atom (_, Symbol ("None" | "Some")) -> false
+    | Atom (pl, Symbol name) ->
+      (match find_variant ctx pl name with Some v -> v.vc_nfields > 0 | None -> true)
+    | _ -> false
+  in
+  (* A nested test always receives the next outer arm as its failure
+     continuation. Bind field variables directly in the constructor match. *)
+  let rec compile subject pat =
+    let pl = atom_loc pat in
+    let variant ctor fields types result =
+      unify pl subject.ety result;
+      if List.length fields <> List.length types then type_error pl (ctor ^ ": pattern arity mismatch");
+      let bs, tests = List.split (List.map2 field fields types) in
+      fun yes no ->
+        let success = List.fold_right (fun test body -> test body no) tests yes in
+        mk pl ret (EVariant (subject, ctor, bs, success, no))
+    in
+    let list_element () =
+      match repr subject.ety with
+      | TList t -> t
+      | TVar _ -> fresh_var ()
+      | _ -> type_error pl "list pattern requires a list"
+    in
+    let option p =
+      let t = if repr subject.ety = TAny then TAny else fresh_var () in
+      unify pl subject.ety (TOption t);
+      let b, test = field p t in
+      fun yes no -> mk pl ret (EMatchOpt (subject, b, test yes no, no))
+    in
+    match pat with
+    | Atom (_, Symbol "None") ->
+      let some = option (Atom (pl, Symbol "_")) in
+      fun yes no -> some no yes
+    | List (_, [Atom (_, Symbol "Some"); p]) -> option p
+    | Quote (_, List (_, [])) | List (_, [Atom (_, Symbol "quote"); List (_, [])]) ->
+      variant "[]" [] [] (TList (list_element ()))
+    | List (_, [Atom (_, Symbol "cons"); hd; tl]) ->
+      let a = list_element () in
+      variant "(::)" [hd; tl] [a; TList a] (TList a)
+    | Atom (_, Symbol c) | List (_, Atom (_, Symbol c) :: _) ->
+      let fields = match pat with List (_, _ :: ps) -> ps | _ -> [] in
+      (match find_variant ctx pl c with
+       | None -> type_error pl ("unknown pattern constructor " ^ c)
+       | Some vc ->
+         let types, result = match repr (instantiate vc.vc_scheme) with
+           | TFun (ts, r) -> ts, r | t -> [], t in
+         variant vc.vc_ocaml fields types result)
+    | _ ->
+      (match lit_expr pat with
+       | Some le ->
+         let guard = eq_guard subject le in
+         fun yes no -> mk pl ret (EIf (guard, yes, no))
+       | None -> type_error pl "unsupported nested pattern")
+  and field p t =
+    if simple p then (
+      let name = Option.get (symbol_name p) in
+      let b = fresh_binder name in
+      b.bty <- t;
+      if name <> "_" then
+        ctx.env <- (name, {vscheme = mono t; vkind = KLocal b; vvariadic = false}) :: ctx.env;
+      b, (fun yes _ -> yes))
+    else
+      let b = fresh_binder "field" in
+      b.bty <- t;
+      b.bused <- 1;
+      b, compile (mk (atom_loc p) t (ELocal b)) p
+  in
+  let constructor_clause pat body =
+    let saved = ctx.env and saved_imp = ctx.implicits in
+    let build = compile (sref ()) pat in
+    let te = infer_expr ctx body in
+    ctx.env <- saved; ctx.implicits <- saved_imp;
+    (* Nested tests share a failure path. Bind it once to avoid copying
+       all subsequent arms into each failure branch of the typed tree. *)
+    match pat with
+    | List (_, _ :: fields) when not (List.for_all simple fields) ->
+      te, (fun yes no ->
+        let k = fresh_binder "fallthrough" in
+        k.bty <- TFun ([], ret);
+        k.bused <- 2;
+        let fallback = mk l k.bty (EFun {fname = None; fself = None; params = [];
+          variadic = None; body = no; fescapes = false}) in
+        let invoke = mk l ret (ECall (mk l k.bty (ELocal k), [])) in
+        mk l ret (ELet ([(k, fallback)], build yes invoke)))
+    | _ -> te, build
   in
   let seen = Hashtbl.create 8 in
   (* ctor name for exhaustiveness bookkeeping, ignoring an ns/ qualifier *)
@@ -2576,12 +2790,12 @@ and infer_match ctx l scrut clauses =
     | Atom (_, Symbol "_") -> Hashtbl.replace seen "_" ()
     | Atom (_, Symbol "None") -> Hashtbl.replace seen "None" ()
     | Atom (_, Symbol "Some") -> Hashtbl.replace seen "Some" ()
-    | Atom (_, Symbol c) when find_variant ctx c <> None -> Hashtbl.replace seen (ctor_key c) ()
+    | Atom (_, Symbol c) when find_variant ctx (atom_loc pat) c <> None -> Hashtbl.replace seen (ctor_key c) ()
     | Atom (_, Symbol _) -> Hashtbl.replace seen "*" ()
     | Atom (_, Bool bv) -> Hashtbl.replace seen (string_of_bool bv) ()
     | Atom _ -> Hashtbl.replace seen "lit" ()
-    | List (_, Atom (_, Symbol "Some") :: _) -> Hashtbl.replace seen "Some" ()
-    | List (_, Atom (_, Symbol c) :: _) when find_variant ctx c <> None -> Hashtbl.replace seen (ctor_key c) ()
+    | List (_, [Atom (_, Symbol "Some"); p]) when simple p -> Hashtbl.replace seen "Some" ()
+    | List (_, Atom (_, Symbol c) :: ps) when List.for_all simple ps && find_variant ctx (atom_loc pat) c <> None -> Hashtbl.replace seen (ctor_key c) ()
     | _ -> Hashtbl.replace seen "lit" ()
   in
   let rec analyze = function
@@ -2594,7 +2808,7 @@ and infer_match ctx l scrut clauses =
            let saved = ctx.env and saved_imp = ctx.implicits in
            let te = infer_expr ctx body_f in
            ctx.env <- saved; ctx.implicits <- saved_imp;
-           (te, fun te' next -> mk l ret (EIf (eq_guard le, te', next)))
+           (te, fun te' next -> mk l ret (EIf (eq_guard (sref ()) le, te', next)))
          | None ->
            (match pat with
             | Atom (_, Symbol "None") ->
@@ -2609,9 +2823,9 @@ and infer_match ctx l scrut clauses =
               let te = infer_expr ctx body_f in
               (te, fun te' _ -> te')
             | Atom (_, Symbol c)
-                when (match find_variant ctx c with
+                when (match find_variant ctx (atom_loc pat) c with
                       | Some v -> v.vc_nfields = 0 | None -> false) ->
-              let vc = Option.get (find_variant ctx c) in
+              let vc = Option.get (find_variant ctx (atom_loc pat) c) in
               let it = instantiate vc.vc_scheme in
               unify (atom_loc pat) se.ety it;
               let saved = ctx.env and saved_imp = ctx.implicits in
@@ -2624,28 +2838,13 @@ and infer_match ctx l scrut clauses =
               let te = infer_expr ctx body_f in
               ctx.env <- saved; ctx.implicits <- saved_imp;
               (te, fun te' _ -> mk l ret (ELet (pairs, te')))
-            | List (_, Atom (_, Symbol c) :: pats) when find_variant ctx c <> None ->
-              let vc = Option.get (find_variant ctx c) in
-              let it = instantiate vc.vc_scheme in
-              let ftys, rty = (match repr it with TFun (ts, r) -> (ts, r) | _ -> assert false) in
-              unify (atom_loc pat) se.ety rty;
-              if List.length pats <> List.length ftys then
-                type_error l (c ^ ": pattern arity mismatch");
-              let saved = ctx.env and saved_imp = ctx.implicits in
-              let bs =
-                List.map2
-                  (fun p ft ->
-                    match p with
-                    | Atom (_, Symbol "_") -> let bb = fresh_binder "_" in bb.bty <- ft; bb
-                    | Atom (_, Symbol sn) ->
-                      let bb = fresh_binder sn in bb.bty <- ft;
-                      ctx.env <- (sn, { vscheme = mono bb.bty; vkind = KLocal bb; vvariadic = false }) :: ctx.env; bb
-                    | _ -> type_error l "variant pattern fields must be symbols or _")
-                  pats ftys
-              in
-              let te = infer_expr ctx body_f in
-              ctx.env <- saved; ctx.implicits <- saved_imp;
-              (te, fun te' next -> mk l ret (EVariant (sref (), vc.vc_ocaml, bs, te', next)))
+            | Quote (_, List (_, [])) | List (_, [Atom (_, Symbol "quote"); List (_, [])])
+            | List (_, Atom (_, Symbol "cons") :: _) -> constructor_clause pat body_f
+            | List (_, Atom (_, Symbol c) :: _) when find_variant ctx (atom_loc pat) c <> None ->
+              constructor_clause pat body_f
+            | List (_, [Atom (_, Symbol "Some"); (Atom _ | List _ | Quote _ as p)])
+                when not (simple p) ->
+              constructor_clause pat body_f
             | Map (ml, _) ->
               if scrut_any then (
                 let dm = fresh_binder "mm" in
@@ -2700,7 +2899,7 @@ and infer_match ctx l scrut clauses =
                  let saved = ctx.env and saved_imp = ctx.implicits in
                  let te = infer_expr ctx body_f in
                  ctx.env <- saved; ctx.implicits <- saved_imp;
-                 (te, fun te' next -> mk l ret (EIf (eq_guard le, te', next)))
+                 (te, fun te' next -> mk l ret (EIf (eq_guard (sref ()) le, te', next)))
                | None -> type_error l "unsupported quoted match pattern")
             | _ -> type_error l "unsupported match pattern"))
       in
@@ -2727,6 +2926,11 @@ and infer_match ctx l scrut clauses =
   in
   if ret_any then
     (match repr ret with TVar v -> v.link <- Some TAny | _ -> ());
+  if not ret_any && List.exists (fun (te, _) ->
+    match te.desc with EVecLit [] | EListLit [] -> true | _ -> false) items then
+    List.iter (fun (te, _) -> match repr te.ety with
+      | TSeq _ -> unify te.loc ret te.ety
+      | _ -> ()) items;
   (* unify every arm into ret even when it resolved to `any`: arms whose
      type is still an open var (e.g. a recursive call's return) must settle
      on `any` too — otherwise emit-time conv sees an unresolved var while
@@ -2967,7 +3171,10 @@ and infer_ocaml_call ctx l s ce ps ls rt is_ctor args =
   let seen_lbl = Hashtbl.create 5 in
   let argument t form =
     let e = infer_expr ctx form in
-    unify e.loc t e.ety;
+    (* Both LG arities compile to fun () -> ... at the host boundary. *)
+    (match dimp t, dimp e.ety with
+     | TFun ([TUnit], r), TFun ([], actual) -> unify e.loc r actual
+     | _ -> unify e.loc t e.ety);
     e
   in
   (* Keep positional and labelled operands interleaved for normalization.
@@ -3283,6 +3490,10 @@ and infer_special ctx l name ce arg_es =
     unify l m (TMap (TKeyword, vt));
     let ret = if List.length ty_args = 3 then (unify l vt (List.nth ty_args 2); vt) else TOption vt in
     mk l ret (ECall (ce, arg_es))
+  | "uncons", [ c ] ->
+    let pair a = TOption (TTuple [ a; TSeq a ]) in
+    let ret = with_coll c pair pair pair (fun k v -> pair (TTuple [ k; v ])) (fun _ -> pair TChar) in
+    mk l ret (ECall (ce, arg_es))
   | "first", [ c ] ->
     let ret = with_coll c (fun a -> TOption a) (fun a -> TOption a) (fun a -> TOption a) (fun k v -> TOption (TTuple [ k; v ])) (fun _ -> TOption TChar) in
     mk l ret (ECall (ce, arg_es))
@@ -3314,12 +3525,14 @@ and infer_special ctx l name ce arg_es =
     mk l (TSeq a) (ECall (ce, arg_es))
   | "repeat", [ x ] ->
     mk l (TSeq x) (ECall (ce, arg_es))
-  | "repeat", [ n; x ] | "repeatedly", [ n; x ] ->
+  | "repeat", [ n; x ] ->
     unify l n TInt;
     mk l (TSeq x) (ECall (ce, arg_es))
-  | "repeatedly", [ f ] ->
+  | "repeatedly", ([ f ] | [ _; f ]) ->
+    (match ty_args with [ n; _ ] -> unify l n TInt | _ -> ());
     let a = fresh_var () in
-    unify l f (TFun ([ TUnit ], a));
+    let params = match dimp f with TFun ([_], _) -> [TUnit] | _ -> [] in
+    unify l f (TFun (params, a));
     mk l (TSeq a) (ECall (ce, arg_es))
   | "cycle", [ c ] ->
     let a = fresh_var () in

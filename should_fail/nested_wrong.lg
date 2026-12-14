@@ -1,0 +1,2 @@
+(defvariant wrapper (box [item int]))
+(match (Some (box 1)) (Some (box "x")) true _ false)

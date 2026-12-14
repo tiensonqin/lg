@@ -21,6 +21,7 @@ fi
 
 # ffi.lg links a C stub via LG_EXTRA_LINK (like a real OCaml-runtime binding)
 if [ -f test/ffi_stub.c ]; then
+  cc -shared -fPIC test/ffi_blob.c -o .test-bin/ffi_blob.so || exit 1
   ocamlfind ocamlc -c test/ffi_stub.c -o .test-bin/ffi_stub.o 2>/dev/null || true
 fi
 
@@ -68,6 +69,24 @@ for src in test/*.lg test/*.cljc; do
   fi
   echo "ok $name"
 done
+
+if "$LG" symbols test/declare_split.lg | grep -q 'camlDeclare_split[$]ping.*declare_split/ping.*declare_split.lg:2:1'; then
+  echo "ok native-symbols"
+else
+  echo "FAIL(native-symbols)"
+  fail=1
+fi
+
+# A pathological input must produce a source diagnostic, even if the
+# runtime raises Stack_overflow before inference reaches the definition.
+awk 'BEGIN {for (i=0;i<20000;i++) printf "(inc "; printf "1"; for (i=0;i<20000;i++) printf ")"; print ""}' >.test-bin/deep.lg
+if OCAMLRUNPARAM=l=16000 "$LG" check .test-bin/deep.lg >.test-bin/deep.err 2>&1 \
+    || ! grep -q 'deep.lg:1:' .test-bin/deep.err || ! grep -q 'stack' .test-bin/deep.err; then
+  echo "FAIL(stack-diagnostic)"
+  fail=1
+else
+  echo "ok stack-diagnostic"
+fi
 
 for src in should_fail/*.lg; do
   [ -e "$src" ] || continue

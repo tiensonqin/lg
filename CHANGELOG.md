@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Infer recursive unit results, preserve lazy branches across empty
+  collections and check forward declarations before emission.
+- Add `uncons`, `with-open`, ordered stream merging and key codecs.
+  Fix both arities of `repeatedly`. Accept hex and Unicode string escapes.
+- Support nested constructor and list patterns, qualified LG variant
+  annotations, opaque host aliases and unit callbacks. Resolve nested
+  SQLite module types and match nullary host constructors.
+- Pass binary `:blob` arguments with explicit lengths to native calls.
+  Add `lg symbols` for profiling and optimize strict reads in map builders.
+- Exercise SQLite on public CI and add a pinned private DataScript runner
+  covering storage, stateful cursors and generated Lean correspondence.
+
 - Evaluate strict operands once in source order. Preserve short-circuit
   evaluation, delayed bodies, tail calls and builder fusion.
 - Preserve native polymorphism across modules and generalize local values

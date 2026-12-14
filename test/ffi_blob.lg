@@ -1,0 +1,6 @@
+(:require [ocaml.Bytes :as bytes])
+(ffi byte-sum [:int :blob] :int {:native "lg_byte_sum" :library "./.test-bin/ffi_blob.so"})
+(ffi blob-copy [:blob] :blob {:ocaml "lg_blob_copy"})
+(def data (bytes/of_string "A\x00\xffB"))
+(println (byte-sum 1 data) (byte-sum 7 (bytes/of_string "")))
+(println (= (bytes/to_string (blob-copy data)) "A\x00\xffB"))

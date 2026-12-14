@@ -1,0 +1,47 @@
+;; Lookup-heavy map accumulator loops keep persistent semantics whether the
+;; accumulator is lowered to a builder or not.
+(defn tx-counts ^(fn [int (map int int)] (map int int)) [n seed]
+  (let [go (fn go [i ^(map int int) acc]
+             (if (= i n) acc
+                 (let [key (mod (+ i 3) 7)
+                       cur (get acc key 0)]
+                   (go (+ i 1) (assoc acc key (+ cur (if (= (mod key 2) 0) 1 2)))))))]
+    (go 0 seed)))
+
+(def base {0 4 3 8})
+(def counted (tx-counts 40 base))
+(println (get counted 0 0) (get counted 1 0) (get counted 2 0) (get counted 3 0))
+(println (get counted 4 0) (get counted 5 0) (get counted 6 0))
+;; The input snapshot is persistent: builder lowering must not mutate it.
+(println (get base 0 0) (get base 1 0) (get base 3 0))
+
+;; Nested paths read the current outer and inner values in each transaction.
+(defn tx-nested ^(fn [int (map int (map int int))] (map int (map int int))) [n seed]
+  (let [go (fn go [i ^(map int (map int int)) acc]
+             (if (= i n) acc
+                 (let [eid (+ 1 (mod i 4))
+                       edge (+ 10 (mod (* i 3) 5))
+                       inner (get acc eid {})
+                       cur (get inner edge 0)]
+                   (go (+ i 1) (assoc acc eid (assoc inner edge (+ cur 1)))))))]
+    (go 0 seed)))
+
+(def nested-base {1 {10 4} 2 {11 7}})
+(def nested-before (get nested-base 1 {}))
+(def nested-result (tx-nested 24 nested-base))
+(println (get (get nested-result 1 {}) 10 0) (get (get nested-result 1 {}) 13 0)
+         (get (get nested-result 2 {}) 11 0) (get (get nested-result 4 {}) 12 0))
+;; Both the outer input and the aliased nested input remain at their snapshots.
+(println (get (get nested-base 1 {}) 10 0) (get (get nested-base 1 {}) 13 0)
+         (get nested-before 10 0) (get nested-before 13 0))
+
+;; Capturing an intermediate version rules out reuse, even if the lookup
+;; itself is safe. Each stored map must keep its own count.
+(def history (atom []))
+(defn retain [n ^(map int int) acc]
+  (if (= n 0) acc
+    (let [old (get acc 0 0)]
+      (swap! history (fn [items] (conj items acc)))
+      (retain (dec n) (assoc acc 0 (inc old))))))
+(println (get (retain 3 {0 1}) 0 0))
+(println (vec (map (fn [m] (get m 0 0)) @history)))

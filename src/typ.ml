@@ -44,7 +44,7 @@ let rec repr t =
 let rec occurs v t =
   match repr t with
   | TVar v' -> v.id = v'.id
-  | TList t | TVec t | TSeq t | TSet t | TAtom t | TOption t -> occurs v t
+  | TList t | TVec t | TSeq t | TSet t | TAtom t | TOption t | TImplicit t -> occurs v t
   | TMap (k, x) -> occurs v k || occurs v x
   | TTuple ts | TCon (_, ts) -> List.exists (occurs v) ts
   | TFun (ts, r) -> List.exists (occurs v) ts || occurs v r

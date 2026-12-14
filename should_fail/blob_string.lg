@@ -1,0 +1,2 @@
+(ffi size [:blob] :int {:native "size"})
+(size "unsafe")

@@ -1,0 +1,2 @@
+(ns _index)
+(defvariant index-kind eavt avet)

@@ -1,0 +1,9 @@
+(:require [_index :as index] [ocaml.Buffer :as b] [ocaml.Mutex :as lock])
+(defn ordered? ^(fn [index/index-kind] bool) [kind]
+  (match kind index/eavt true index/avet false))
+(defn append ^(fn [Buffer.t string] unit) [buf s] (b/add_string buf s))
+(defn contents ^(fn [b/t] string) [buf] (b/contents buf))
+(def buf (b/create 10))
+(def mutex (lock/create))
+(lock/protect mutex (fn [] (append buf "ok")))
+(println (ordered? index/avet) (lock/protect mutex (fn [_] (contents buf))))

@@ -93,17 +93,48 @@ let read_string r =
   let l = loc r in
   ignore (next r);
   let buf = Buffer.create 16 in
+  let hex n =
+    let v = ref 0 in
+    for _ = 1 to n do
+      let digit =
+        match peek r with
+        | '0'..'9' as c -> Char.code c - Char.code '0'
+        | 'a'..'f' | 'A'..'F' as c -> Char.code (Char.lowercase_ascii c) - Char.code 'a' + 10
+        | _ -> read_error (loc r) "expected a hexadecimal digit in string escape"
+      in
+      advance r;
+      v := !v * 16 + digit
+    done;
+    !v
+  in
+  let unicode () =
+    let hi = hex 4 in
+    let cp =
+      if hi >= 0xd800 && hi <= 0xdbff then (
+        if peek r <> '\\' || peek2 r <> 'u' then read_error l "missing low surrogate";
+        advance r; advance r;
+        let lo = hex 4 in
+        if lo < 0xdc00 || lo > 0xdfff then read_error l "invalid low surrogate";
+        0x10000 + ((hi - 0xd800) lsl 10) + lo - 0xdc00)
+      else if hi >= 0xdc00 && hi <= 0xdfff then read_error l "unexpected low surrogate"
+      else hi
+    in
+    Buffer.add_utf_8_uchar buf (Uchar.of_int cp)
+  in
   let rec loop () =
     if eof r then read_error l "unterminated string literal";
     match next r with
     | '"' -> ()
     | '\\' ->
-      let e = next r in
-      Buffer.add_char buf
-        (match e with
-         | 'n' -> '\n' | 't' -> '\t' | 'r' -> '\r' | '\\' -> '\\' | '"' -> '"'
-         | 'b' -> '\b' | 'f' -> '\x0c'
-         | c -> read_error l ("unknown escape \\\\" ^ String.make 1 c ^ " in string literal"));
+      if eof r then read_error l "unterminated string escape";
+      (match next r with
+       | 'x' -> Buffer.add_char buf (Char.chr (hex 2))
+       | 'u' -> unicode ()
+       | e -> Buffer.add_char buf
+           (match e with
+            | 'n' -> '\n' | 't' -> '\t' | 'r' -> '\r' | '\\' -> '\\' | '"' -> '"'
+            | 'b' -> '\b' | 'f' -> '\x0c'
+            | c -> read_error l ("unknown escape \\\\" ^ String.make 1 c ^ " in string literal")));
       loop ()
     | c -> Buffer.add_char buf c; loop ()
   in

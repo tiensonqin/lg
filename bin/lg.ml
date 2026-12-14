@@ -2,6 +2,7 @@
 
    usage: lg check  <file.lg> [-I dir]...
           lg emit   <file.lg> [-o out.ml] [-I dir]...
+          lg symbols <file.lg> [-I dir]...       (native symbol prefixes and locations)
           lg modes  <file.lg> [-I dir]...        (locality/ownership report)
           lg build  <file.lg> [-o out] [-I dir]... (emit + ocamlfind/ocamlopt)
 
@@ -9,7 +10,7 @@
    -package clj-core,rrbvec -linkpkg`, producing a native binary; it falls
    back to ocamlc for a bytecode binary when ocamlopt is unavailable. *)
 
-let usage = "usage: lg [check|emit|modes|lgi|build|fmt|repl|lsp|deps|doc|init|version] <file.lg> [-o out] [-I dir]..."
+let usage = "usage: lg [check|emit|symbols|modes|lgi|build|fmt|repl|lsp|deps|doc|init|version] <file.lg> [-o out] [-I dir]..."
 
 exception Exit of int
 
@@ -52,7 +53,7 @@ let () =
   Arg.parse speclist
     (fun a ->
       match !cmd with
-      | None when List.mem a [ "check"; "emit"; "modes"; "lgi"; "build"; "fmt"; "repl"; "lsp"; "deps"; "doc"; "init"; "version"; "--version"; "-version" ] -> cmd := Some a
+      | None when List.mem a [ "check"; "emit"; "symbols"; "modes"; "lgi"; "build"; "fmt"; "repl"; "lsp"; "deps"; "doc"; "init"; "version"; "--version"; "-version" ] -> cmd := Some a
       | None -> cmd := Some "emit"; file := Some a
       | Some "doc" -> files := !files @ [ a ]   (* lg doc takes many entry files *)
       | Some _ -> (match !file with None -> file := Some a | Some _ -> raise (Exit 2)))
@@ -262,6 +263,14 @@ let () =
                       Printf.printf "wrote %s
 " (Lgc.Compiler.lgi_path m.mpath)))
               targets
+        | Some "symbols" ->
+          List.iter (fun (m : Lgc.Ast.modl) ->
+            List.iter (function
+              | Lgc.Ast.TDef d when d.tis_fn ->
+                Printf.printf "caml%s$%s\t%s/%s\t%s\n"
+                  m.ocaml_name (Lgc.Infer.munge d.tname) m.mname d.tname
+                  (Lgc.Syntax.string_of_loc d.tloc)
+              | _ -> ()) m.tops) mods
         | Some "modes" ->
           let l, o, s = Lgc.Compiler.mode_stats mods in
           let total = l + o + s in

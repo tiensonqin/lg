@@ -1,0 +1,43 @@
+;; Branch joins: recursive unit results, non-returning host branches, and
+;; order-independent lazy-seq joins with empty vectors/lists.
+(:require [ocaml.Stdlib :as std])
+
+(defn consume [i] (if (= i 0) () (consume (- i 1))))
+(consume 4)
+((fn go [x] (if (= x 0) () (go (- x 1)))) 3)
+
+(declare ^(fn [int] unit) declared-consume)
+(defn declared-consume [i] (if (= i 0) () (declared-consume (- i 1))))
+(declared-consume 2)
+
+(defn validate ^(fn [bool] unit) [ok] (if ok () (std/invalid_arg "bad")))
+(validate true)
+(defn validate-throw ^(fn [bool] unit) [ok] (if ok () (throw (exn "bad"))))
+(validate-throw true)
+(println "unit-ok")
+
+(println (str "try-host=" (try "ok" (catch e (std/invalid_arg "bad")))))
+(println (str "try-throw=" (try "ok" (catch e (throw (exn "bad"))))))
+(println (str "if-let-host=" (if-let [v (Some 1)] (str v) (std/invalid_arg "bad"))))
+(println (str "match-host=" (match 1 1 "one" _ (throw (exn "bad")))))
+
+(def hits (atom 0))
+(defn seq-vec-left [c] (if c (map (fn [x] (do (swap! hits inc) x)) (range 0 32)) []))
+(defn seq-vec-right [c] (if c [] (map (fn [x] (do (swap! hits inc) x)) (range 0 32))))
+(defn seq-list-left [c] (if c (map (fn [x] (do (swap! hits inc) x)) (range 0 32)) '()))
+(defn seq-list-right [c] (if c '() (map (fn [x] (do (swap! hits inc) x)) (range 0 32))))
+
+(reset! hits 0)
+(println (str "seq-vec-left=" (first (seq-vec-left true)) ":" @hits))
+(reset! hits 0)
+(println (str "seq-vec-right=" (first (seq-vec-right false)) ":" @hits))
+(reset! hits 0)
+(println (str "seq-list-left=" (first (seq-list-left true)) ":" @hits))
+(reset! hits 0)
+(println (str "seq-list-right=" (first (seq-list-right false)) ":" @hits))
+(defn optional [condition x] (if condition x ()))
+(println (optional true 3) (optional false 4))
+(reset! hits 0)
+(println (first (try (map (fn [x] (swap! hits inc)) (range 3)) (catch e []))) @hits)
+(reset! hits 0)
+(println (first (match false true [] false (map (fn [x] (swap! hits inc)) (range 3)))) @hits)
