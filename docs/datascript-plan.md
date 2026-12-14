@@ -57,13 +57,19 @@ An early close must let the downstream compaction tests run. The proof
 step generates the core from source and checks all 11 axiom reports.
 It excludes the separate Veil model and the external OCaml oracle.
 
-CI runs the public SQLite probe on pull requests. The private suite runs
-on pushes and manual runs on `main` when `DATASCRIPT_LG_READ_TOKEN`
-has read-only contents access to that repository. Supply it through
-Actions secrets. Without it, pushes produce a visible skip and a manual
-main run fails. The checkout does not persist credentials. Public logs
-omit private compiler output. When updating the pin, review the upstream
-scripts, temporary file paths, cursor fixture and proof set together.
+CI runs the public SQLite probe on pull requests. On pushes and manual
+runs on the upstream `main` branch, the private suite checks out the pin
+using a dedicated read-only SSH deploy key. Register the public key in
+`tiensonqin/datascript-lg` under Settings → Deploy keys, leaving write
+access disabled. Store the private key in the `tiensonqin/lg` Actions
+repository secret `DATASCRIPT_LG_DEPLOY_KEY`. To rotate the key, add
+the replacement, update the secret, verify a successful main run, then
+remove the old deploy key.
+
+The checkout does not persist credentials. A failed private checkout
+fails the job. Public logs omit private compiler output. When updating
+the pin, review the upstream scripts, temporary file paths, cursor
+fixture and proof set together.
 
 ## Native measurements
 
@@ -129,7 +135,7 @@ case skipped because `wasm_of_ocaml` was absent. With OCaml 5.5.1 the
 rejections and no emission failures. The Algorithm W snapshot reproduced
 and the differential run found no mismatches across 141 terms. Both
 benchmark scales passed all ten checksums. The private suite ran locally.
-Remote execution requires the repository read token described above.
+Remote execution uses the read-only deploy key described above.
 
 The original cache-inference stack failure did not recur with these
 sources. The diagnostic regression exercises excessive nesting with

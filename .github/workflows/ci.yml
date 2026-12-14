@@ -81,24 +81,19 @@ jobs:
       # Private sources stay out of PRs, build caches, artifacts and job logs.
       - name: Resolve DataScript integration pin
         id: datascript
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          READ_TOKEN: ${{ secrets.DATASCRIPT_LG_READ_TOKEN }}
+        if: github.repository == 'tiensonqin/lg' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          if [ -z "$READ_TOKEN" ]; then
-            echo "::warning::DataScript skipped. Configure DATASCRIPT_LG_READ_TOKEN with repository contents read permission."
-            echo "DataScript skipped (missing read token)" >> "$GITHUB_STEP_SUMMARY"
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 1; fi
-          else
-            echo "rev=$(cat test/downstream/datascript-lg.rev)" >> "$GITHUB_OUTPUT"
-          fi
+          rev=$(cat test/downstream/datascript-lg.rev)
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v5
+      - name: Check out pinned DataScript sources
+        uses: actions/checkout@v5
         if: steps.datascript.outputs.rev != ''
         with:
           repository: tiensonqin/datascript-lg
           ref: ${{ steps.datascript.outputs.rev }}
-          token: ${{ secrets.DATASCRIPT_LG_READ_TOKEN }}
+          ssh-key: ${{ secrets.DATASCRIPT_LG_DEPLOY_KEY }}
           persist-credentials: false
           path: .downstream/datascript-lg
 
